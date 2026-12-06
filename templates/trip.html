@@ -1,9 +1,10 @@
 {% extends "base.html" %}
 {% from "_macros.html" import weather_days, map_box, leaflet_head, leaflet_scripts %}
+{% from "_trip_nav.html" import trip_nav %}
 {% block title %}{{ trip.title }}{% endblock %}
 {% block head %}{{ leaflet_head() }}{% endblock %}
 {% block content %}
-<a class="hint" href="{{ url_for('trips') }}">← My trips</a>
+{{ trip_nav(trip, letters, "overview", other_trips) }}
 
 <header class="trip-head">
   <div>
@@ -31,10 +32,12 @@
       <span class="route-city">{{ stop.city }}{% if stop.country %} <small>{{ stop.country }}</small>{% endif %}</span>
       <span class="route-dates">{{ stop.start_date.strftime("%d %b") }}{% if stop.end_date != stop.start_date %} – {{ stop.end_date.strftime("%d %b") }}{% endif %}
         · {{ stop.days }} day{{ "s" if stop.days > 1 }}</span>
-      <span class="route-links">
-        <a class="route-find" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}">💡 Ideas</a>
-        <a class="route-find" href="{{ url_for('search', city=stop.city) }}">Search</a>
-        {% if stop.start_date <= today %}<a class="route-find" href="{{ url_for('city_reviews', city=stop.city) }}#reviews">★ Review</a>{% endif %}
+      <!-- Real buttons, each saying exactly what it opens -->
+      <span class="route-actions">
+        <a class="btn small" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}">💡 Suggested activities</a>
+        <!-- #find: the "Find a place in <city>" box, which only searches THIS city -->
+        <a class="btn small secondary" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}#find">🔎 Find a place in {{ stop.city }}</a>
+        {% if stop.start_date <= today %}<a class="btn small secondary" href="{{ url_for('city_reviews', city=stop.city) }}#reviews">★ Review {{ stop.city }}</a>{% endif %}
       </span>
     </li>
   {% endfor %}
@@ -95,19 +98,34 @@
             </div>
 
             <!-- <details> = a built-in show/hide box, no JavaScript needed -->
-            <details class="stop-edit">
+            <!-- err: the error of the last "Save" of THIS place (app.py keep_form_error):
+                 the box opens again, with the message and what was typed -->
+            {% set err = form_error if form_error and form_error.key == "item-" ~ item.id else none %}
+            <details class="stop-edit" {% if err %}open{% endif %}>
               <summary>Edit day, time &amp; notes</summary>
+              {% if err %}<p class="form-error" role="alert">{{ err.message }}</p>{% endif %}
               <form method="post" action="{{ url_for('trip_item_update', trip_id=trip.id, item_id=item.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <!-- A list of the trip's days (that city's days when we know where the
+                     place is): nothing to type, no calendar, no wrong day possible -->
+                {% set current = err.visit_date if err else (item.visit_date.isoformat() if item.visit_date else '') %}
+                {% set choices = item_days[item.id] %}
                 <label>Day
-                  <input type="date" name="visit_date" value="{{ item.visit_date.isoformat() if item.visit_date else '' }}"
-                         min="{{ trip.start_date.isoformat() }}" max="{{ trip.end_date.isoformat() }}">
+                  <select name="visit_date" {% if err %}autofocus aria-invalid="true"{% endif %}>
+                    <option value="">No day yet</option>
+                    {% for d, label in choices %}
+                      <option value="{{ d.isoformat() }}" {% if d.isoformat() == current %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                    {% if current and current not in choices | map("first") | map("string") | list %}
+                      <option value="{{ current }}" selected>{{ current }} (outside this city's days)</option>
+                    {% endif %}
+                  </select>
                 </label>
                 <label>Time
-                  <input type="time" name="visit_time" value="{{ item.visit_time.strftime('%H:%M') if item.visit_time else '' }}">
+                  <input type="time" name="visit_time" value="{{ err.visit_time if err else (item.visit_time.strftime('%H:%M') if item.visit_time else '') }}">
                 </label>
                 <label>Notes
-                  <textarea name="notes" maxlength="500" rows="2">{{ item.notes or '' }}</textarea>
+                  <textarea name="notes" maxlength="500" rows="2">{{ err.notes if err else (item.notes or '') }}</textarea>
                 </label>
                 <button type="submit">Save</button>
               </form>
@@ -120,7 +138,7 @@
 {% else %}
   <div class="empty">
     <p><strong>No places planned yet.</strong></p>
-    <p>Press <strong>💡 Ideas</strong> on a destination above for suggested activities, or search a city and use "Add to a trip".</p>
+    <p>Press <strong>💡 Suggested activities</strong> or <strong>🔎 Find a place</strong> on a destination above, then <strong>＋ Add to my plan</strong>.</p>
   </div>
 {% endif %}
 </div>

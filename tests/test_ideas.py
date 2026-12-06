@@ -43,7 +43,7 @@ class IdeasTests(unittest.TestCase):
 
     def test_ideas_for_one_destination(self):
         page = self.user.get(self.url).get_data(as_text=True)
-        self.assertIn("Ideas for Byblos", page)
+        self.assertIn("Suggested activities in Byblos", page)
         self.assertIn("National Museum", page)
         self.assertEqual(page.count('name="visit_date"'), 2)          # one add form per idea
         self.assertIn(f'value="{day(11)}"', page)                     # Byblos days only ...
@@ -52,10 +52,16 @@ class IdeasTests(unittest.TestCase):
         radius = [c for c in self.get_mock.call_args_list if c.args[0].endswith("/radius")][0]
         self.assertEqual((radius.kwargs["params"]["lat"], radius.kwargs["params"]["lon"]), (34.12, 35.65))
 
-    def test_add_from_ideas_returns_to_ideas(self):
-        r = self.user.add_place(self.trip_id, xid="W2", name="National Museum",
+    def test_add_from_ideas_goes_to_the_trip_page(self):
+        r = self.user.add_place(self.trip_id, xid="W2", name="National Museum", stop="1",
                                 visit_date=day(12), visit_time="10:00", next=self.url + "?kind=all")
-        self.assertTrue(r.location.endswith(self.url + "?kind=all"))
+        with app.app_context():
+            from models import db, Trip
+            item_id = db.session.get(Trip, self.trip_id).items[0].id
+        self.assertTrue(r.location.endswith(f"/trips/{self.trip_id}#item-{item_id}"))
+        page = self.user.client.get(r.location).get_data(as_text=True)
+        self.assertIn("Added “National Museum”: Day 3", page)
+        self.assertIn("Byblos at 10:00.", page)
         with app.app_context():
             from models import db, Trip
             item = db.session.get(Trip, self.trip_id).items[0]

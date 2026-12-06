@@ -1,6 +1,6 @@
 # WanderWise – Testing
 
-## 1. Automated tests (112)
+## 1. Automated tests (132)
 
 Run from the project folder, with the virtual environment active:
 
@@ -23,6 +23,7 @@ database (never `app.db` and never Render's database).
 | `tests/test_timing.py` | 4 | Visit times: saved and shown in time order, invalid time refused, a time needs a day, the database upgrade adds the new column |
 | `tests/test_ideas.py` | 6 | Suggested activities for each destination: only the trip owner, days limited to that city's dates, adding an idea to the plan, "already in your plan" |
 | `tests/test_reviews.py` | 11 | Reviews and photos: one review per person (editing, not duplicating), 1–5 stars, average, **GPS data removed from photos**, fake images / too many / too big (413) refused, comments escaped, only the author can edit photos or delete, email never shown, city reviews |
+| `tests/test_navigation.py` | 20 | Trip tabs and "Switch trip" (only my trips), breadcrumb only for my own trip, clear buttons; a day outside the place's city or the trip is **refused with the message inside the form** and nothing is added; success goes to the trip page; city suggestions (biggest first, no rivers or duplicates, nothing sent to the API for bad text, service down → empty list); the country of a suggestion is used; **find a place inside the city** (accents and case ignored, never looked up as a city); date picker files unchanged |
 | `tests/test_security.py` | 14 | Security headers + CSP, rate limits (login, sign-up, search), open redirect, account enumeration, logging without passwords, cookie flags, debug off, no secrets in code, Render mode (ProxyFix, HSTS, Secure cookie, refuses to start without `SECRET_KEY`) |
 
 The tests also ran against **PostgreSQL 16** (the database Render uses) with
@@ -36,7 +37,7 @@ are added at start-up, and a second start changes nothing.
 pip install pip-audit
 pip-audit -r requirements.txt
 ```
-Result on 6 Dec 2026 (with Pillow added): **No known vulnerabilities found**.
+Result on 6 Dec 2026 (also after the navigation changes): **No known vulnerabilities found**.
 
 ## 3. Manual checklist (browser)
 
@@ -60,6 +61,12 @@ Result on 6 Dec 2026 (with Pillow added): **No known vulnerabilities found**.
 | 16 | Download that photo and check its properties | No location (GPS) data |
 | 17 | Second account opens the same place | Sees the review and photo with the chosen name, never the email; no *Delete* button |
 | 18 | Upload a 30 MB file or a renamed `.txt` as a photo | "Upload too large" (413) / "not a supported image" — nothing saved |
+| 19 | Type `flo` in the home search, press ↓ then Enter | List "Florence — Tuscany, Italy / Alabama, United States"; Enter fills Florence; the URL has `country=IT` |
+| 20 | On Florence's results, type `museum` in **Find a place in Florence** | Only Florence's museums; "Change city" is a separate box |
+| 21 | Trip page: tabs A, B, C · **Switch trip** · **🔎 Find a place in …** | The tab of each destination opens its page; the cursor is in the find box |
+| 22 | **＋ Add to my plan** on a suggestion | Back on the trip page, scrolled to the new place, with "Added … Day 3 · … at 10:30" |
+| 23 | New trip: click *Arrival*, click a day | The calendar closes at once and shows e.g. "Sun 20 Dec 2026"; in *Departure* the days before are greyed |
+| 24 | Phone | Tabs scroll sideways (current tab visible); the phone's own date wheel is used |
 
 ## 4. Manual checks with curl (or Thunder Client)
 

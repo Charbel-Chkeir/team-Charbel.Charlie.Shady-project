@@ -2,14 +2,17 @@
 api_client.py  --  ALL calls to the external APIs live here (one place).
 
     OpenTripMap  (https://dev.opentripmap.org)  -> cities, attractions, details
-    Open-Meteo   (https://open-meteo.com)       -> 7-day weather forecast
+    Open-Meteo   (https://open-meteo.com)       -> 7-day weather forecast,
+                                                   city name suggestions
 
 The rest of the app never sees raw API JSON: every function returns simple
 dicts/lists with the fields the templates need.
 
 Public functions
-    find_city(name)                    -> dict or None (city not found)
-    list_places(lat, lon, kind, page)  -> dict {places, page, pages, total}
+    find_city(name, country=None)      -> dict or None (city not found)
+    suggest_cities(text)               -> list of up to 6 cities matching text
+    list_places(lat, lon, kind, page, name="")
+                                       -> dict {places, page, pages, total}
     get_place(xid)                     -> dict or None (place not found)
     get_forecast(lat, lon)             -> list of 7 day dicts
 
@@ -25,6 +28,7 @@ import logging
 import os
 import re
 import time
+import unicodedata
 from datetime import date
 
 import requests
@@ -33,6 +37,8 @@ log = logging.getLogger(__name__)
 
 OTM_URL = "https://api.opentripmap.com/0.1/en/places"
 METEO_URL = "https://api.open-meteo.com/v1/forecast"
+GEOCODING_URL = "https://geocoding-api.open-meteo.com/v1/search"   # free, no key
+SUGGESTIONS = 6          # city names offered while typing
 
 TIMEOUT = 6              # seconds: give up instead of freezing the page
 CACHE_SECONDS = 600      # keep answers 10 minutes (saves the 5000 req/day quota)
@@ -209,13 +215,20 @@ def _address(addr):
 # ===================================================================
 # 1. City -> coordinates
 # ===================================================================
-def find_city(name):
-    """Return {"name", "country", "lat", "lon"} or None if the city is unknown."""
+def find_city(name, country=None):
+    """Return {"name", "country", "lat", "lon"} or None if the city is unknown.
+
+    country = 2-letter code ("IT") when the user picked a suggestion: then
+    "Florence" is Florence in Italy, never Florence in the USA."""
     name = name.strip()
-    key = ("city", name.lower())
+    country = (country or "").upper() or None
+    key = ("city", name.lower(), country)
 
     def fetch():
-        data = _otm("geoname", name=name)
+        params = {"name": name}
+        if country:
+            params["country"] = country
+        data = _otm("geoname", **params)
         if not data or data.get("status") != "OK":
             return None                      # OpenTripMap: {"status": "NOT_FOUND"}
         return {"name": data.get("name", name),
@@ -224,6 +237,39 @@ def find_city(name):
                 "lon": float(data["lon"])}
 
     return _cached(key, fetch)
+
+
+def suggest_cities(text):
+    """City names starting like `text`, for the suggestions under the city box:
+    [{"name": "Florence", "country": "IT", "country_name": "Italy",
+      "region": "Tuscany", "lat": 43.77, "lon": 11.25}, ...]   (biggest first)
+    Open-Meteo's geocoding (GeoNames data). Fewer than 3 letters -> []."""
+    text = " ".join(text.split())
+    if len(text) < 3:
+        return []
+
+    def fetch():
+        data = _get_json(GEOCODING_URL, {"name": text, "count": 20, "language": "en",
+                                         "format": "json"}, "The city suggestions service")
+        cities, seen = [], set()
+        for c in (data or {}).get("results") or []:
+            # PPL... = populated places (cities, towns); skip rivers, airports...
+            if not str(c.get("feature_code", "")).startswith("PPL") or "latitude" not in c:
+                continue
+            item = {"name": c.get("name", ""), "country": c.get("country_code", ""),
+                    "country_name": c.get("country", ""), "region": c.get("admin1", ""),
+                    "lat": c["latitude"], "lon": c["longitude"],
+                    "population": c.get("population") or 0}
+            same = (item["name"], item["country"], item["region"])
+            if item["name"] and same not in seen:          # same town listed twice
+                seen.add(same)
+                cities.append(item)
+        cities.sort(key=lambda c: -c["population"])
+        for c in cities:
+            del c["population"]
+        return cities[:SUGGESTIONS]
+
+    return _cached(("suggest", text.lower()), fetch)
 
 
 # ===================================================================
@@ -264,14 +310,25 @@ def _all_places(lat, lon, kind):
     return _cached(key, fetch)
 
 
-def list_places(lat, lon, kind="all", page=1):
+def _simple(text):
+    """'Musée d'Orsay' -> 'musee d'orsay': lower case, no accents, for matching."""
+    text = unicodedata.normalize("NFKD", text.casefold())
+    return "".join(ch for ch in text if not unicodedata.combining(ch))
+
+
+def list_places(lat, lon, kind="all", page=1, name=""):
     """Return one page of attractions:
         {"places": [...], "page": 2, "pages": 5, "total": 57}
     `kind` must be a key of CATEGORIES (validated before calling this).
+    `name` keeps only the places whose name contains it ("museum", "orsay"):
+    the search stays INSIDE this city, it never looks for another city.
     """
     if kind not in CATEGORIES:
         raise ValueError(f"unknown category {kind!r}")
     places = _all_places(lat, lon, kind)
+    if name:
+        wanted = _simple(name)
+        places = [p for p in places if wanted in _simple(p["name"])]
     total = len(places)
     pages = max(1, -(-total // PAGE_SIZE))   # ceiling division
     page = min(max(1, page), pages)          # keep page inside 1..pages

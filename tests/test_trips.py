@@ -186,7 +186,9 @@ class TripTests(unittest.TestCase):
         day2 = (START + timedelta(days=1)).isoformat()
         r = self.alice.add_place(trip_id, visit_date=day2, notes="  Go early  ")
         self.assertEqual(r.status_code, 302)
-        self.assertTrue(r.location.endswith("/place/W2"))        # back to the place page
+        with app.app_context():
+            new_id = db.session.get(Trip, trip_id).items[0].id
+        self.assertTrue(r.location.endswith(f"/trips/{trip_id}#item-{new_id}"))   # to the trip page
         self.alice.add_place(trip_id, xid="N5", name="Pigeon Rocks")
         self.assertEqual(items_of(trip_id), [
             ("National Museum", START + timedelta(days=1), 0, "Go early"),

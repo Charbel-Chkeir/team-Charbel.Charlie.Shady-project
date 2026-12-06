@@ -12,7 +12,7 @@ import os
 from datetime import date, timedelta
 from functools import wraps
 
-from flask import (Flask, render_template, request, redirect, url_for,
+from flask import (Flask, render_template, request, redirect, url_for, jsonify,
                    session, flash, abort, g, Response)
 from sqlalchemy import func
 from flask_limiter import Limiter
@@ -29,7 +29,8 @@ import api_client
 from validators import (validate_signup, validate_login, validate_place,
                         validate_search, validate_coords, is_valid_xid,
                         validate_trip, validate_trip_item, validate_item_details,
-                        validate_review, city_key)
+                        validate_review, city_key, stop_for_place, destination_day_error,
+                        clean_place_query)
 
 app = Flask(__name__)
 
@@ -151,7 +152,50 @@ def inject_globals():
     if user:
         favorite_ids = {f.place_xid for f in user.favorites}
     return {"current_user": user, "favorite_ids": favorite_ids,
-            "categories": api_client.CATEGORIES}
+            "categories": api_client.CATEGORIES,
+            "today": date.today(),                  # e.g. max date of "When did you go?"
+            # error kept by keep_form_error() for ONE form of the next page
+            "form_error": session.pop("form_error", None)}
+
+
+def keep_form_error(key, message, form):
+    """Like flash(), but the message is shown INSIDE one form (key = that
+    form's id, also used as #anchor so the page scrolls to it), and what the
+    user had chosen is kept, so nothing is lost and nothing "does nothing"."""
+    session["form_error"] = {
+        "key": key, "message": message,
+        "trip_id": form.get("trip_id", "")[:10],
+        "visit_date": form.get("visit_date", "")[:10],
+        "visit_time": form.get("visit_time", "")[:5],
+        "notes": form.get("notes", "")[:500],
+    }
+
+
+def add_form_id(xid):
+    """id of the "add this place" form (place page, ideas page): add-W123."""
+    return "add-" + xid if is_valid_xid(xid) else "add-place"
+
+
+def day_label(trip, day):
+    """'Day 2 · Tue 08 Dec · Rome' (the city / cities of that day)."""
+    cities = " → ".join(s.city for s in trip.stops_on(day))
+    return f"Day {(day - trip.start_date).days + 1} · {day:%a %d %b}" + (f" · {cities}" if cities else "")
+
+
+def day_choices(trip, lat=None, lon=None):
+    """Days offered for a place in "Add to a trip": only the days spent in
+    the place's city when we know it, otherwise every day of the trip.
+    Returns (the place's destination or None, [(date, label), ...])."""
+    stop = stop_for_place(trip.stops, lat, lon)
+    first, last = (stop.start_date, stop.end_date) if stop else (trip.start_date, trip.end_date)
+    days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
+    return stop, [(d, day_label(trip, d)) for d in days]
+
+
+def other_trips(trip):
+    """My other trips, for the "Switch trip" menu (newest first)."""
+    return (Trip.query.filter(Trip.user_id == trip.user_id, Trip.id != trip.id)
+            .order_by(Trip.start_date.desc()).limit(20).all())
 
 
 def my_trips_for_select():
@@ -226,18 +270,21 @@ def home():
 @app.route("/search")
 @limiter.limit("30 per minute")         # each search calls 2-3 external APIs
 def search():
-    """/search?city=Rome&kind=historic&page=2"""
+    """/search?city=Rome&kind=historic&page=2
+    Optional: &country=IT (picked from the suggestions) and &q=museum
+    (find a place by name INSIDE this city)."""
     errors, form = validate_search(request.args, api_client.CATEGORIES)
+    q_error = errors.pop("q", None)           # a bad "find" text: show the city anyway
     if errors:
         return render_template("home.html", errors=errors, form=form), 400
 
     try:
-        city = api_client.find_city(form["city"])
+        city = api_client.find_city(form["city"], form["country"])
         if city is None:
             errors["city"] = f"We could not find a city called \"{form['city']}\"."
             return render_template("home.html", errors=errors, form=form), 404
         result = api_client.list_places(city["lat"], city["lon"],
-                                        form["kind"], form["page"])
+                                        form["kind"], form["page"], name=form["q"])
     except api_client.ApiError as e:
         return render_template("home.html", form=form,
                                errors={"form": str(e)}), 503
@@ -251,7 +298,7 @@ def search():
     # Numbered markers 1..12 -- the same numbers are shown on the cards
     markers = [map_marker(p["lat"], p["lon"], str(n), p["name"], url_for("place", xid=p["xid"]))
                for n, p in enumerate(result["places"], start=1)]
-    return render_template("results.html", city=city, form=form, result=result,
+    return render_template("results.html", city=city, form=form, result=result, q_error=q_error,
                            forecast=forecast, map_data={"markers": markers},
                            city_summary=review_summary("city", city_key(city["name"], city["country"])))
 
@@ -268,9 +315,17 @@ def place(xid):
     if data is None:
         abort(404)
     my_trips = my_trips_for_select() if g.user else []
+    # For each trip: which of its cities this place is in, and the days to offer
+    trip_choices = [(t, *day_choices(t, data["lat"], data["lon"])) for t in my_trips]
+    chosen = request.args.get("trip", "")       # coming from a trip: ?trip=<id>
+    chosen = int(chosen) if chosen.isdecimal() else None
+    # Breadcrumb "My trips › Italy › B Florence › Uffizi" when it is one of MY trips
+    crumb = next(((t, stop) for t, stop, _ in trip_choices if t.id == chosen), None)
     map_data = {"markers": [map_marker(data["lat"], data["lon"], "★", data["name"])], "zoom": 16}
     reviews, mine = reviews_for("place", xid)
-    return render_template("place.html", place=data, my_trips=my_trips, map_data=map_data,
+    return render_template("place.html", place=data, trip_choices=trip_choices, chosen_trip=chosen,
+                           crumb=crumb, letters=STOP_LETTERS,
+                           form_id=add_form_id(xid), map_data=map_data,
                            reviews=reviews, mine=mine, summary=review_summary("place", xid))
 
 
@@ -293,6 +348,24 @@ def weather():
 # ===================================================================
 # REVIEWS  (1-5 stars + comment + photos, for a place or a city)
 # ===================================================================
+@app.route("/api/cities")
+@limiter.limit("60 per minute")      # one request per pause while typing
+def city_suggestions():
+    """/api/cities?q=flor -> JSON for the suggestions under every city box
+    (static/js/app.js). Always answers 200 with a list, maybe empty: if the
+    suggestion service is down, people can still type the city and search."""
+    text = " ".join(request.args.get("q", "").split())[:80]
+    if len(text) < 3 or not all(ch.isalpha() or ch in " -'.," for ch in text):
+        return jsonify(cities=[])
+    try:
+        cities = api_client.suggest_cities(text)
+    except api_client.ApiError:
+        cities = []
+    for c in cities:
+        c["label"] = ", ".join(part for part in (c["name"], c["region"], c["country_name"]) if part)
+    return jsonify(cities=cities)
+
+
 def review_summary(target, key):
     """(average rating, number of reviews) of a place or a city."""
     average, count = (db.session.query(func.avg(Review.rating), func.count(Review.id))
@@ -637,12 +710,13 @@ def locate_stops(stops, previous=()):
     known = {s.city.lower(): s for s in previous if s.lat is not None}
     errors = {}
     for stop in stops:
+        hint = stop.get("country_hint") or None        # from a suggestion: "IT"
         old = known.get(stop["city"].lower())
-        if old:
+        if old and (hint is None or hint == old.country):
             stop.update(lat=old.lat, lon=old.lon, country=old.country)
             continue
         try:
-            city = api_client.find_city(stop["city"])
+            city = api_client.find_city(stop["city"], hint)
         except api_client.ApiError:
             stop.update(lat=None, lon=None, country=None)
             continue
@@ -678,17 +752,19 @@ def form_rows(form=None, errors=None, trip=None, first_city=""):
     if form is not None:
         cities, starts, ends = (form.getlist("stop_city"), form.getlist("stop_start"),
                                 form.getlist("stop_end"))
+        countries = form.getlist("stop_country")
         rows = [{"city": cities[i] if i < len(cities) else "",
+                 "country": countries[i] if i < len(countries) else "",
                  "start": starts[i] if i < len(starts) else "",
                  "end": ends[i] if i < len(ends) else "",
                  "error": errors.get(f"stop-{i}")}
                 for i in range(max(len(cities), len(starts), len(ends)))]
     elif trip is not None:
-        rows = [{"city": s.city, "start": s.start_date.isoformat(),
+        rows = [{"city": s.city, "country": s.country or "", "start": s.start_date.isoformat(),
                  "end": s.end_date.isoformat(), "error": None} for s in trip.stops]
     else:
-        rows = [{"city": first_city, "start": "", "end": "", "error": None}]
-    return rows or [{"city": "", "start": "", "end": "", "error": None}]
+        rows = [{"city": first_city, "country": "", "start": "", "end": "", "error": None}]
+    return rows or [{"city": "", "country": "", "start": "", "end": "", "error": None}]
 
 
 @app.route("/trips")
@@ -769,7 +845,10 @@ def trip_detail(trip_id):
                                           item.place_name, url_for("place", xid=item.place_xid)))
     return render_template("trip.html", trip=trip, weather=weather, numbers=numbers,
                            moves=trip.move_options(), today=date.today(),
-                           letters=STOP_LETTERS,
+                           letters=STOP_LETTERS, other_trips=other_trips(trip),
+                           # "Edit day" menu of each place: that city's days (or all days)
+                           item_days={i.id: day_choices(trip, i.place_lat, i.place_lon)[1]
+                                      for i in trip.items},
                            map_data={"markers": markers, "route": route if len(route) > 1 else []})
 
 
@@ -788,6 +867,9 @@ def trip_ideas(trip_id, position):
     if kind not in api_client.CATEGORIES:
         kind = "all"
     page = int(page) if page.isdecimal() and 1 <= int(page) <= 100 else 1
+    q, q_error = clean_place_query(request.args.get("q", ""))   # "Find a place in Rome"
+    if q_error:
+        q = ""
 
     result, problem = None, None
     if stop.lat is None:
@@ -795,16 +877,20 @@ def trip_ideas(trip_id, position):
                    f"the trip was saved). Edit and save the trip to try again.")
     else:
         try:
-            result = api_client.list_places(stop.lat, stop.lon, kind, page)
+            # Around THIS destination's coordinates: the search can never
+            # jump to another city with the same name.
+            result = api_client.list_places(stop.lat, stop.lon, kind, page, name=q)
         except api_client.ApiError as e:
             problem = str(e)
 
     # The days of this destination, for the "which day?" menu of each idea
-    stop_days = [stop.start_date + timedelta(days=n) for n in range(stop.days)]
+    stop_days = [(d, day_label(trip, d)) for d in
+                 (stop.start_date + timedelta(days=n) for n in range(stop.days))]
     planned = {i.place_xid for i in trip.items}
     return render_template("ideas.html", trip=trip, stop=stop, letter=STOP_LETTERS[stop.position],
                            result=result, problem=problem, kind=kind, stop_days=stop_days,
-                           planned=planned)
+                           q=q, q_error=q_error,
+                           planned=planned, letters=STOP_LETTERS, other_trips=other_trips(trip))
 
 
 @app.route("/trips/<int:trip_id>/edit", methods=["GET", "POST"])
@@ -850,35 +936,55 @@ def trip_delete(trip_id):
 @app.route("/trips/items/add", methods=["POST"])
 @login_required
 def trip_item_add():
-    """From a place page: add the place to one of MY trips."""
-    back = safe_next("trips")
+    """From a place page or an ideas page: add the place to one of MY trips.
+    Error   -> back to the SAME form, scrolled to it, message inside it.
+    Success -> to the trip page, scrolled to the new place."""
+    form_id = add_form_id(request.form.get("place_xid", ""))
+    back = safe_next("trips") + "#" + form_id
+
     trip_id = request.form.get("trip_id", "")
     if not trip_id.isdecimal():
-        flash("Choose a trip.")
+        keep_form_error(form_id, "Choose a trip.", request.form)
         return redirect(back)
     trip = get_own_trip(int(trip_id))          # someone else's trip id -> 403
 
     errors, item = validate_trip_item(request.form, trip)
+    if not errors:
+        # Which city is this place in? Its day must be one of that city's days.
+        stop = stop_for_place(trip.stops, item["place_lat"], item["place_lon"],
+                              request.form.get("stop", ""))
+        problem = destination_day_error(item["place_name"], item["visit_date"], stop)
+        if problem:
+            errors["visit_date"] = problem
     if errors:
-        flash("Could not add this place: " + " ".join(errors.values()))
+        keep_form_error(form_id, "Not added. " + " ".join(errors.values()), request.form)
         return redirect(back)
+
+    existing = next((i for i in trip.items if i.place_xid == item["place_xid"]), None)
+    if existing:                                # already planned: show where it is
+        flash(f"“{item['place_name']}” is already in this trip (highlighted below).")
+        return redirect(url_for("trip_detail", trip_id=trip.id) + f"#item-{existing.id}")
 
     last = max((i.sort_order for i in trip.items), default=-1)
+    new = TripItem(trip_id=trip.id, sort_order=last + 1,
+                   place_xid=item["place_xid"], place_name=item["place_name"],
+                   place_lat=item["place_lat"], place_lon=item["place_lon"],
+                   visit_date=item["visit_date"], visit_time=item["visit_time"],
+                   notes=item["notes"])
     try:
-        db.session.add(TripItem(trip_id=trip.id, sort_order=last + 1,
-                                place_xid=item["place_xid"], place_name=item["place_name"],
-                                place_lat=item["place_lat"], place_lon=item["place_lon"],
-                                visit_date=item["visit_date"], visit_time=item["visit_time"],
-                                notes=item["notes"]))
+        db.session.add(new)
         db.session.commit()
     except IntegrityError:
-        # UNIQUE (trip_id, place_xid): this place is already in that trip
+        # UNIQUE (trip_id, place_xid): added at the same moment in another tab
         db.session.rollback()
-        flash(f"\"{item['place_name']}\" is already in \"{trip.title}\".")
-        return redirect(back)
+        flash(f"“{item['place_name']}” is already in this trip.")
+        return redirect(url_for("trip_detail", trip_id=trip.id))
 
-    flash(f"Added \"{item['place_name']}\" to \"{trip.title}\".")
-    return redirect(back)
+    when = day_label(trip, new.visit_date) if new.visit_date else "Not scheduled yet"
+    if new.visit_time:
+        when += f" at {new.visit_time:%H:%M}"
+    flash(f"Added “{new.place_name}”: {when}.")
+    return redirect(url_for("trip_detail", trip_id=trip.id) + f"#item-{new.id}")
 
 
 @app.route("/trips/<int:trip_id>/items/<int:item_id>/update", methods=["POST"])
@@ -887,8 +993,13 @@ def trip_item_update(trip_id, item_id):
     trip = get_own_trip(trip_id)
     item = get_own_item(trip, item_id)
     errors, details = validate_item_details(request.form, trip)
-    if errors:
-        flash("Not saved: " + " ".join(errors.values()))
+    if not errors:                       # same city rule as when adding
+        problem = destination_day_error(item.place_name, details["visit_date"],
+                                        stop_for_place(trip.stops, item.place_lat, item.place_lon))
+        if problem:
+            errors["visit_date"] = problem
+    if errors:                           # shown inside this place's edit box
+        keep_form_error(f"item-{item.id}", "Not saved. " + " ".join(errors.values()), request.form)
     else:
         item.visit_date, item.visit_time = details["visit_date"], details["visit_time"]
         item.notes = details["notes"]

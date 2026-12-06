@@ -1,0 +1,39 @@
+{# Navigation inside a trip, shown at the top of the trip page and of each
+   destination's page:
+       ← All my trips                                   [Switch trip ▾]
+       [🗺️ Overview] [A Rome 07–09 Dec] [B Florence 09–11 Dec] ...
+   current = "overview" or the position of the destination being shown. #}
+{% macro trip_nav(trip, letters, current, other_trips) %}
+<nav class="trip-nav" aria-label="Trip navigation">
+  <div class="trip-nav-bar">
+    <a class="trip-nav-all" href="{{ url_for('trips') }}">← All my trips</a>
+    {% if other_trips %}
+      <!-- <details> = open/close menu without JavaScript -->
+      <details class="trip-switch">
+        <summary>Switch trip</summary>
+        <ul>
+          {% for t in other_trips %}
+            <li><a href="{{ url_for('trip_detail', trip_id=t.id) }}">
+              <strong>{{ t.title }}</strong>
+              <small>{{ t.destination }} · {{ t.start_date.strftime("%d %b %Y") }}{% if t.status == "past" %} · past{% endif %}</small>
+            </a></li>
+          {% endfor %}
+        </ul>
+      </details>
+    {% endif %}
+  </div>
+
+  <ul class="trip-tabs">
+    <li><a href="{{ url_for('trip_detail', trip_id=trip.id) }}"
+           {% if current == "overview" %}aria-current="page"{% endif %}>🗺️ Overview</a></li>
+    {% for stop in trip.stops %}
+      <li><a href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}"
+             {% if current == stop.position %}aria-current="page"{% endif %}>
+        <span class="num stop-letter" aria-hidden="true">{{ letters[stop.position] }}</span>
+        {{ stop.city }}
+        <small>{{ stop.start_date.strftime("%d %b") }}{% if stop.end_date != stop.start_date %} – {{ stop.end_date.strftime("%d %b") }}{% endif %}</small>
+      </a></li>
+    {% endfor %}
+  </ul>
+</nav>
+{% endmacro %}

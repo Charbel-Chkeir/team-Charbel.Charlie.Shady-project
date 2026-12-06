@@ -6,7 +6,23 @@
 {% block head %}{{ leaflet_head() }}{% endblock %}
 {% block content %}
 <article class="place">
-  <a class="hint" href="{{ back_url() }}">← Back</a>
+  {% if crumb %}
+    {% set t, stop = crumb %}
+    <!-- Opened from one of my trips (?trip=<id>): where am I? -->
+    <nav class="breadcrumb" aria-label="Breadcrumb">
+      <ol>
+        <li><a href="{{ url_for('trips') }}">My trips</a></li>
+        <li><a href="{{ url_for('trip_detail', trip_id=t.id) }}">{{ t.title }}</a></li>
+        {% if stop %}
+          <li><a href="{{ url_for('trip_ideas', trip_id=t.id, position=stop.position) }}">
+            <span class="num stop-letter" aria-hidden="true">{{ letters[stop.position] }}</span> {{ stop.city }}</a></li>
+        {% endif %}
+        <li aria-current="page">{{ place.name }}</li>
+      </ol>
+    </nav>
+  {% else %}
+    <a class="hint" href="{{ back_url() }}">← Back</a>
+  {% endif %}
   <h1>{{ place.name }}</h1>
   <p><a class="rating-link" href="#reviews">{{ review_summary(summary) }}</a></p>
   {% if place.kinds %}
@@ -48,8 +64,12 @@
       {% if current_user %}
         <section class="add-trip">
           <h2>Add to a trip</h2>
-          {% if my_trips %}
-            <form method="post" action="{{ url_for('trip_item_add') }}" class="add-trip-form">
+          {% if trip_choices %}
+            <!-- err = the error of the last try (app.py keep_form_error): shown here,
+                 with the trip and day that were chosen -->
+            {% set err = form_error if form_error and form_error.key == form_id else none %}
+            <form method="post" action="{{ url_for('trip_item_add') }}" class="add-trip-form" id="{{ form_id }}">
+              {% if err %}<p class="form-error" role="alert">{{ err.message }}</p>{% endif %}
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
               <input type="hidden" name="place_xid" value="{{ place.xid }}">
               <input type="hidden" name="place_name" value="{{ place.name }}">
@@ -57,24 +77,36 @@
               <input type="hidden" name="place_lon" value="{{ place.lon }}">
               <input type="hidden" name="next" value="{{ request.path }}">
               <label>Trip
-                <select name="trip_id" required>
-                  {% for t in my_trips %}
-                    <option value="{{ t.id }}">{{ t.title }} ({{ t.start_date.strftime("%d %b") }} – {{ t.end_date.strftime("%d %b") }})</option>
+                <select name="trip_id" required data-trip-select>
+                  {% for t, stop, days in trip_choices %}
+                    {% set picked = (err.trip_id == t.id | string) if err else (t.id == chosen_trip) %}
+                    <option value="{{ t.id }}" {% if picked %}selected{% endif %}>{{ t.title }} ({{ t.start_date.strftime("%d %b") }} – {{ t.end_date.strftime("%d %b") }})</option>
                   {% endfor %}
                 </select>
               </label>
               <div class="date-row">
+                <!-- One group of days per trip; app.js shows only the chosen trip's group.
+                   If the place is in one of the trip's cities: only that city's days. -->
                 <label>Day <small>(optional)</small>
-                  <input type="date" name="visit_date">
+                  <select name="visit_date" data-day-select {% if err %}autofocus aria-invalid="true"{% endif %}>
+                    <option value="">No day yet</option>
+                    {% for t, stop, days in trip_choices %}
+                      <optgroup label="{{ t.title }}{% if stop %} · your days in {{ stop.city }}{% endif %}" data-trip="{{ t.id }}">
+                        {% for d, label in days %}
+                          <option value="{{ d.isoformat() }}" {% if err and err.trip_id == t.id | string and err.visit_date == d.isoformat() %}selected{% endif %}>{{ label }}</option>
+                        {% endfor %}
+                      </optgroup>
+                    {% endfor %}
+                  </select>
                 </label>
                 <label>Time <small>(optional)</small>
-                  <input type="time" name="visit_time">
+                  <input type="time" name="visit_time" value="{{ err.visit_time if err else '' }}">
                 </label>
               </div>
               <label>Notes <small>(optional)</small>
-                <textarea name="notes" rows="2" maxlength="500" placeholder="e.g. Book tickets online, go early"></textarea>
+                <textarea name="notes" rows="2" maxlength="500" placeholder="e.g. Book tickets online, go early">{{ err.notes if err else '' }}</textarea>
               </label>
-              <button type="submit" class="btn">Add to trip</button>
+              <button type="submit" class="btn">＋ Add to trip</button>
             </form>
           {% else %}
             <p class="hint">You have no upcoming trips.

@@ -20,7 +20,8 @@ class SearchValidationTests(unittest.TestCase):
             errors, form = self.check({"city": city})
             self.assertEqual(errors, {}, city)
         errors, form = self.check({"city": "  Rio   de  Janeiro ", "kind": "historic", "page": "3"})
-        self.assertEqual(form, {"city": "Rio de Janeiro", "kind": "historic", "page": 3})
+        self.assertEqual(form, {"city": "Rio de Janeiro", "kind": "historic", "page": 3,
+                                "country": "", "q": ""})
 
     def test_defaults(self):
         errors, form = self.check({"city": "Rome"})

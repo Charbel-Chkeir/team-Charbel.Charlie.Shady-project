@@ -48,6 +48,7 @@ submitted with the project (see the end of this file).
 | 9b Times (`feature/timing`) | Visit time for each place, plan sorted by time, 4 tests | **Our request:** plan a trip "from A to Z" with timing. | AI: tests on both databases · Us: *to complete* |
 | 9c Suggested activities (`feature/ideas`) | "💡 Ideas" page per destination (attractions by category, add with a day and a time), 6 tests | **Our request:** "suggested activities on what the user will do in a certain destination". Reusing OpenTripMap attractions as the suggestions was an AI proposal we accepted. | AI: tests · Us: *to complete* |
 | 9d Reviews & photos (`feature/reviews`) | `Review`, `ReviewPhoto`, `photos.py` (Pillow), review forms, star picker (CSS only), city reviews, 11 tests | **Our request:** feedback on visited places and cities, a 5-star rating, photos shared with other users. Storing photos in the database (Render's disk is wiped), removing GPS data, one review per person and showing a chosen name instead of the email were AI proposals we accepted. | AI: 112 tests on SQLite and PostgreSQL, upgrade simulated, `pip-audit`, browser checks (star picker, upload, phone) · Us: *to complete* |
+| 10 Navigation & search (`feature/navigation`) | Trip tabs, "Switch trip", breadcrumb (`_trip_nav.html`); labelled buttons; day must be in the place's city, error shown inside the form, then back to the trip page; city suggestions (`/api/cities`, Open-Meteo geocoding, ARIA combobox in `app.js`); "Find a place in <city>"; flatpickr date picker (`dates.js`, self-hosted); 20 tests | **Our six requests:** a clear menu between trips, destinations and places; clearer Ideas / Search buttons; an error when a place's day is outside the trip, and going back to the trip after adding; suggestions while typing a city; the search inside a city must stay in that city; a date picker that does not need a click outside. Using Open-Meteo for suggestions (no key) and flatpickr were AI proposals we accepted. | AI: 132 tests on SQLite and PostgreSQL, `pip-audit`, browser checks (keyboard, mouse, phone, CSP) · Us: *to complete* |
 | 9e Optional theme (`feature/pretty-theme`) | `static/style-pretty.css` (not linked) | **Our request:** a separate CSS file to make the site prettier, kept apart so the team decides later. | AI: before/after screenshots of 8 pages, desktop and phone, contrast ratios checked · Us: *to complete* (team decision: keep it or not) |
 
 ## Mistakes the AI made (and how they were caught)
@@ -74,6 +75,12 @@ Disclosed because checking the AI was part of our job:
   PostgreSQL upgrade needed quotes around the table name `user` (a reserved
   word); one badge colour in the optional theme had too little contrast; one
   test contained an assertion that could never fail (rewritten).
+- Found during step 10, before delivery: the suggestion box made the City
+  field 240 px tall in the trip form (a flex size meant for a row applied to a
+  column); the cursor was not placed in the "Find" box because browsers ignore
+  `autofocus` on pages opened at an `#anchor` (fixed in `app.js`); long day
+  names overflowed the idea cards; on phones the current destination tab was
+  scrolled out of view.
 
 ## Each member's verification
 
@@ -88,7 +95,9 @@ Each member read, ran and can explain the files listed (Level 0 oral defense).
 > **To complete:** decide who explains the step 9 files — `migrations.py`,
 > `photos.py`, the trip-stop / review / photo routes in `app.py`,
 > `templates/ideas.html`, `templates/_reviews.html`, `templates/city_reviews.html`,
-> `static/style-pretty.css` and the four new test files — and add them above.
+> `static/style-pretty.css`, the step 10 files (`templates/_trip_nav.html`,
+> `static/js/dates.js`, `static/vendor/flatpickr/`, `tests/test_navigation.py`)
+> and the new test files — and add them above.
 
 ## Interaction history
 
