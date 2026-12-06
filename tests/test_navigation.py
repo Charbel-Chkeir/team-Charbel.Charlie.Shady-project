@@ -99,7 +99,8 @@ class NavigationTests(unittest.TestCase):
         for pos, city in [(0, "Beirut"), (1, "Byblos")]:
             self.assertIn(f"/trips/{self.trip_id}/stops/{pos}/ideas", nav)
             self.assertIn(city, nav)
-        self.assertIn("💡 Suggested activities", html)
+        self.assertNotIn("💡 Suggested activities", html)        # removed: the tabs lead there
+        self.assertRegex(html, r'class="route-city"><span class="num stop-letter"[^>]*>A</span>\s*Beirut')
         self.assertIn(f'/trips/{self.trip_id}/stops/1/ideas#find">🔎 Find a place in Byblos', html)
 
     def test_switch_trip_lists_only_my_other_trips(self):
@@ -183,6 +184,59 @@ class NavigationTests(unittest.TestCase):
         html = self.user.get(r.location).get_data(as_text=True)
         self.assertIn("Not saved.", html)
         self.assertIn("is in Beirut", html)
+
+    # ---------- no two places at the same time ----------
+    def item_ids(self):
+        with app.app_context():
+            return [i.id for i in db.session.get(Trip, self.trip_id).items]
+
+    def test_same_time_same_day_is_refused(self):
+        self.user.add_place(self.trip_id, xid="N5", name="Pigeon Rocks", visit_date=day(10), visit_time="12:30")
+        r = self.user.add_place(self.trip_id, visit_date=day(10), visit_time="12:30", next="/place/W2")
+        self.assertTrue(r.location.endswith("/place/W2#add-W2"))
+        html = self.user.get(r.location).get_data(as_text=True)
+        self.assertIn("you already have “Pigeon Rocks”. Choose another time.", html)
+        self.assertRegex(html, r'name="visit_time" data-time-select[^>]*aria-invalid="true"')   # the TIME box is marked
+        self.assertNotRegex(html, r'name="visit_date" data-day-select[^>]*aria-invalid')
+        self.assertEqual(len(self.item_ids()), 1)
+        # another time, or the same time on another day: fine
+        self.user.add_place(self.trip_id, visit_date=day(10), visit_time="12:45")
+        self.user.add_place(self.trip_id, xid="N6", name="Corniche", visit_date=day(11), visit_time="12:30")
+        self.assertEqual(len(self.item_ids()), 3)
+
+    def test_moving_to_a_taken_time_is_refused_but_old_clash_can_be_saved(self):
+        self.user.add_place(self.trip_id, visit_date=day(10), visit_time="12:30")
+        self.user.add_place(self.trip_id, xid="N5", name="Pigeon Rocks", visit_date=day(10), visit_time="15:00")
+        museum, rocks = self.item_ids()
+        r = self.user.post(f"/trips/{self.trip_id}/items/{rocks}/update",
+                           {"visit_date": day(10), "visit_time": "12:30"})
+        self.assertIn("Choose another time.", self.user.get(r.location).get_data(as_text=True))
+        # an old clash (made before this rule) does not block changing the notes
+        with app.app_context():
+            from models import TripItem
+            from datetime import time
+            db.session.get(TripItem, rocks).visit_time = time(12, 30)
+            db.session.commit()
+        r = self.user.post(f"/trips/{self.trip_id}/items/{rocks}/update",
+                           {"visit_date": day(10), "visit_time": "12:30", "notes": "sunset"})
+        self.assertIn("Updated", self.user.get(r.location).get_data(as_text=True))
+
+    def test_time_is_a_menu_with_the_used_times(self):
+        self.user.add_place(self.trip_id, visit_date=day(10), visit_time="12:30")
+        html = self.page(f"/trips/{self.trip_id}")[1]
+        self.assertNotIn('type="time"', html)
+        self.assertIn('<optgroup label="Afternoon">', html)
+        self.assertIn('<option value="12:30" selected>12:30</option>', html)
+        self.assertIn('"12:30": {"id": ', html.replace("&#34;", '"'))      # data-taken for app.js
+        html = self.page(f"/place/W2?trip={self.trip_id}")[1]
+        self.assertIn("data-taken=", html)
+        self.assertIn("National Museum", html)
+
+    def test_messages_hide_by_themselves(self):
+        r = self.user.add_place(self.trip_id, visit_date=day(10))
+        html = self.user.get(r.location).get_data(as_text=True)
+        self.assertIn('class="flash" role="status" data-autohide', html)
+        self.assertIn("data-flash-close", html)
 
     # ---------- 4. city suggestions ----------
     def test_city_suggestions(self):

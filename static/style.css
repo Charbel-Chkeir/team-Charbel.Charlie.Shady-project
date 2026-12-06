@@ -109,6 +109,20 @@ input[aria-invalid="true"] { border-color: var(--err); }
 .flash { background: #eaf1fb; border: 1px solid #c9ddf5; border-left: 4px solid var(--blue);
          border-radius: 10px; padding: .55rem 1rem; margin-bottom: 1rem; }
 .flash p { margin: .15rem 0; }
+/* With JavaScript: a ✕ button, and the message fades away after a few seconds */
+.flash { display: flex; align-items: flex-start; gap: 1rem; transition: opacity .4s, transform .4s; }
+.flash > div { flex: 1; }
+.flash-close { display: none; background: none; border: 0; cursor: pointer; font-size: 1rem; color: var(--muted);
+               padding: .1rem .3rem; border-radius: 6px; }
+.flash-close:hover { color: var(--text); background: rgba(0, 0, 0, .05); }
+.js .flash-close { display: block; }
+.flash.is-leaving { opacity: 0; transform: translateY(-6px); }
+/* With JavaScript the message floats under the header (a "toast"): it is seen
+   even when the page opens scrolled down (#item-5), and nothing moves when it goes */
+.js .flash[data-autohide] { position: fixed; top: 4.6rem; right: 1rem; z-index: 1500; width: min(420px, calc(100vw - 2rem));
+                            margin: 0; background: #fff; box-shadow: 0 12px 30px rgba(15, 23, 42, .18);
+                            animation: flash-in .25s ease-out; }
+@keyframes flash-in { from { opacity: 0; transform: translateY(-8px); } }
 .error { color: var(--err); display: block; margin: .2rem 0 .6rem; font-size: .95rem; }
 
 /* ---------- 6. Home ---------- */
@@ -294,10 +308,10 @@ a.card:hover, .card:hover { border-color: var(--blue); box-shadow: var(--shadow)
 .trip-form { max-width: 720px; }
 
 .route { list-style: none; padding: 0; margin: 1rem 0; display: flex; flex-wrap: wrap; gap: .6rem; }
-.route-stop { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; align-items: center; min-width: 190px;
+.route-stop { display: flex; flex-direction: column; gap: .15rem; min-width: 190px;
               padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
-.route-stop .stop-letter { grid-row: span 3; background: var(--accent); color: var(--navy); }
-.route-city { font-weight: 700; color: var(--navy); }
+.route-stop .stop-letter { background: var(--accent); color: var(--navy); min-width: 1.5rem; height: 1.5rem; }
+.route-city { font-weight: 700; color: var(--navy); display: flex; align-items: center; gap: .45rem; }
 .route-city small { color: var(--muted); font-weight: 600; }
 .route-dates { font-size: .85rem; color: #475569; }
 .route-stop + .route-stop { position: relative; }

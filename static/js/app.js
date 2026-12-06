@@ -394,3 +394,79 @@ if (currentTab) {
   var tabs = currentTab.closest(".trip-tabs");
   tabs.scrollLeft = currentTab.offsetLeft - (tabs.clientWidth - currentTab.offsetWidth) / 2;
 }
+
+
+/* 11. Time menus (the "time_select" macro): grey out the times already used
+   that day in the chosen trip -- two places cannot be at the same time.
+   The map comes from the page (data-taken, built by app.py taken_times):
+     {"<trip>": {"2026-12-16": {"12:30": {"id": 5, "name": "Grand Théâtre"}}}}
+   The server refuses a clash anyway (e.g. without JavaScript). */
+document.querySelectorAll("[data-time-select]").forEach(function (timeSelect) {
+  var holder = timeSelect.closest("[data-taken]");
+  var form = timeSelect.form;
+  var daySelect = form.querySelector("[name=visit_date]");
+  var tripField = form.querySelector("[name=trip_id]");
+  if (!holder || !daySelect) {
+    return;
+  }
+  var taken = {};
+  try {
+    taken = JSON.parse(holder.dataset.taken) || {};
+  } catch (e) {
+    return;                                   // unreadable data: leave the menu as it is
+  }
+  // On the trip page, the trip is in the form's address (/trips/<id>/items/...)
+  var tripId = tripField ? null : (form.action.match(/\/trips\/(\d+)\//) || [])[1];
+  var ownItem = timeSelect.dataset.item || "";
+
+  function refresh() {
+    var trip = tripField ? tripField.value : tripId;
+    var used = ((taken[trip] || {})[daySelect.value]) || {};
+    timeSelect.querySelectorAll("option[value]").forEach(function (option) {
+      if (!option.value) {
+        return;                               // "No time"
+      }
+      var other = used[option.value];
+      var busy = Boolean(other) && String(other.id) !== ownItem;
+      option.disabled = busy;
+      option.textContent = option.value + (busy ? " · " + other.name : "");
+    });
+    var chosen = timeSelect.options[timeSelect.selectedIndex];
+    if (chosen && chosen.disabled) {
+      timeSelect.value = "";                  // that time is taken on the new day
+    }
+  }
+  daySelect.addEventListener("change", refresh);
+  if (tripField) {
+    tripField.addEventListener("change", refresh);
+  }
+  refresh();
+});
+
+
+/* 12. Messages at the top ("Updated ...", "Added ..."): they disappear by
+   themselves after a few seconds, or at once with ✕. They wait while the
+   mouse is on them or the keyboard is inside them, so they can be read. */
+document.querySelectorAll("[data-autohide]").forEach(function (box) {
+  var timer = null;
+  function remove() {
+    box.classList.add("is-leaving");          // fade out (style.css), then remove
+    setTimeout(function () { box.remove(); }, 400);
+  }
+  function start() {
+    clearTimeout(timer);
+    timer = setTimeout(remove, 5000);
+  }
+  function pause() {
+    clearTimeout(timer);
+  }
+  box.addEventListener("mouseenter", pause);
+  box.addEventListener("mouseleave", start);
+  box.addEventListener("focusin", pause);
+  box.addEventListener("focusout", start);
+  var close = box.querySelector("[data-flash-close]");
+  if (close) {
+    close.addEventListener("click", remove);
+  }
+  start();
+});

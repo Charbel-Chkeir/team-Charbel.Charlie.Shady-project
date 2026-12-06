@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import kind_icon %}
+{% from "_macros.html" import kind_icon, time_select %}
 {% from "_trip_nav.html" import trip_nav %}
 {% block title %}Suggested activities in {{ stop.city }}{% endblock %}
 {% block content %}
@@ -52,7 +52,8 @@
   <div class="empty"><p><strong>No {{ categories[kind][0] | lower }} found near {{ stop.city }}.</strong> Try another category.</p></div>
 {% else %}
   {% if q %}<p class="hint">{{ result.total }} place{{ "s" if result.total != 1 }} in {{ stop.city }} match “{{ q }}”.</p>{% endif %}
-  <div class="cards ideas">
+  <!-- data-taken: the times already used in this trip (app.js greys them out) -->
+  <div class="cards ideas" data-taken='{{ taken | tojson }}'>
     {% for p in result.places %}
       <article class="card idea">
         <!-- ?trip=: the place page then selects this trip in "Add to a trip" -->
@@ -78,14 +79,14 @@
             <input type="hidden" name="stop" value="{{ stop.position }}">
             <input type="hidden" name="next" value="{{ request.full_path }}">
             <label class="visually-hidden" for="day-{{ p.xid }}">Day</label>
-            <select id="day-{{ p.xid }}" name="visit_date" {% if err %}autofocus aria-invalid="true"{% endif %}>
+            <select id="day-{{ p.xid }}" name="visit_date" {% if err and err.field != "visit_time" %}autofocus aria-invalid="true"{% endif %}>
               {% for d, label in stop_days %}
                 <option value="{{ d.isoformat() }}" {% if err and err.visit_date == d.isoformat() %}selected{% endif %}>{{ label }}</option>
               {% endfor %}
               <option value="" {% if err and not err.visit_date %}selected{% endif %}>No day yet</option>
             </select>
             <label class="visually-hidden" for="time-{{ p.xid }}">Time</label>
-            <input id="time-{{ p.xid }}" type="time" name="visit_time" value="{{ err.visit_time if err else '' }}">
+            {{ time_select(err.visit_time if err else "", id="time-" ~ p.xid, invalid=err and err.field == "visit_time") }}
             <button type="submit" class="btn">＋ Add to my plan</button>
           </form>
         {% endif %}

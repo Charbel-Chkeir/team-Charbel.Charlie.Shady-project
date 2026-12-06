@@ -1,6 +1,6 @@
 # WanderWise – Testing
 
-## 1. Automated tests (132)
+## 1. Automated tests (136)
 
 Run from the project folder, with the virtual environment active:
 
@@ -23,7 +23,7 @@ database (never `app.db` and never Render's database).
 | `tests/test_timing.py` | 4 | Visit times: saved and shown in time order, invalid time refused, a time needs a day, the database upgrade adds the new column |
 | `tests/test_ideas.py` | 6 | Suggested activities for each destination: only the trip owner, days limited to that city's dates, adding an idea to the plan, "already in your plan" |
 | `tests/test_reviews.py` | 11 | Reviews and photos: one review per person (editing, not duplicating), 1–5 stars, average, **GPS data removed from photos**, fake images / too many / too big (413) refused, comments escaped, only the author can edit photos or delete, email never shown, city reviews |
-| `tests/test_navigation.py` | 20 | Trip tabs and "Switch trip" (only my trips), breadcrumb only for my own trip, clear buttons; a day outside the place's city or the trip is **refused with the message inside the form** and nothing is added; success goes to the trip page; city suggestions (biggest first, no rivers or duplicates, nothing sent to the API for bad text, service down → empty list); the country of a suggestion is used; **find a place inside the city** (accents and case ignored, never looked up as a city); date picker files unchanged |
+| `tests/test_navigation.py` | 24 | Trip tabs and "Switch trip" (only my trips), breadcrumb only for my own trip, clear buttons; a day outside the place's city or the trip is **refused with the message inside the form** and nothing is added; success goes to the trip page; city suggestions (biggest first, no rivers or duplicates, nothing sent to the API for bad text, service down → empty list); the country of a suggestion is used; **find a place inside the city** (accents and case ignored, never looked up as a city); date picker files unchanged; **two places at the same time refused** (adding or editing; an old clash does not block saving notes); time menu with the used times; messages that hide themselves |
 | `tests/test_security.py` | 14 | Security headers + CSP, rate limits (login, sign-up, search), open redirect, account enumeration, logging without passwords, cookie flags, debug off, no secrets in code, Render mode (ProxyFix, HSTS, Secure cookie, refuses to start without `SECRET_KEY`) |
 
 The tests also ran against **PostgreSQL 16** (the database Render uses) with
@@ -67,6 +67,8 @@ Result on 6 Dec 2026 (also after the navigation changes): **No known vulnerabili
 | 22 | **＋ Add to my plan** on a suggestion | Back on the trip page, scrolled to the new place, with "Added … Day 3 · … at 10:30" |
 | 23 | New trip: click *Arrival*, click a day | The calendar closes at once and shows e.g. "Sun 20 Dec 2026"; in *Departure* the days before are greyed |
 | 24 | Phone | Tabs scroll sideways (current tab visible); the phone's own date wheel is used |
+| 25 | Place with a time 12:30 on Day 1; add another place on Day 1 | In the time menu, 12:30 is greyed out with the first place's name |
+| 26 | Add a place, then wait | The "Added …" message floats under the header and disappears after about 5 s (✕ closes it at once) |
 
 ## 4. Manual checks with curl (or Thunder Client)
 
