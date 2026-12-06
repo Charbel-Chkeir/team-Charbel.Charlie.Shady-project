@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from "_macros.html" import weather_days, map_box, leaflet_head, leaflet_scripts %}
+{% from "_macros.html" import weather_days, map_box, leaflet_head, leaflet_scripts, time_select %}
 {% from "_trip_nav.html" import trip_nav %}
 {% block title %}{{ trip.title }}{% endblock %}
 {% block head %}{{ leaflet_head() }}{% endblock %}
@@ -28,15 +28,15 @@
 <ol class="route" aria-label="Destinations">
   {% for stop in trip.stops %}
     <li class="route-stop">
-      <span class="num stop-letter" aria-hidden="true">{{ letters[stop.position] }}</span>
-      <span class="route-city">{{ stop.city }}{% if stop.country %} <small>{{ stop.country }}</small>{% endif %}</span>
+      <!-- Letter + city on the first line (A Beirut LB), then dates, then the button -->
+      <span class="route-city"><span class="num stop-letter" aria-hidden="true">{{ letters[stop.position] }}</span>
+        {{ stop.city }}{% if stop.country %} <small>{{ stop.country }}</small>{% endif %}</span>
       <span class="route-dates">{{ stop.start_date.strftime("%d %b") }}{% if stop.end_date != stop.start_date %} – {{ stop.end_date.strftime("%d %b") }}{% endif %}
         · {{ stop.days }} day{{ "s" if stop.days > 1 }}</span>
-      <!-- Real buttons, each saying exactly what it opens -->
       <span class="route-actions">
-        <a class="btn small" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}">💡 Suggested activities</a>
-        <!-- #find: the "Find a place in <city>" box, which only searches THIS city -->
-        <a class="btn small secondary" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}#find">🔎 Find a place in {{ stop.city }}</a>
+        <!-- #find: the "Find a place in <city>" box, which only searches THIS city
+             (the same page also lists the city's most popular places) -->
+        <a class="btn small" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}#find">🔎 Find a place in {{ stop.city }}</a>
         {% if stop.start_date <= today %}<a class="btn small secondary" href="{{ url_for('city_reviews', city=stop.city) }}#reviews">★ Review {{ stop.city }}</a>{% endif %}
       </span>
     </li>
@@ -53,7 +53,7 @@
 {% if weather %}<p class="hint">Highlighted days: when you are in that city.</p>{% endif %}
 
 {% set days = trip.itinerary() %}
-<div class="trip-layout">
+<div class="trip-layout" data-taken='{{ taken | tojson }}'>   <!-- times used, for the time menus (app.js) -->
 <div class="trip-plan">
 <h2>Itinerary</h2>
 {% if days %}
@@ -111,7 +111,7 @@
                 {% set current = err.visit_date if err else (item.visit_date.isoformat() if item.visit_date else '') %}
                 {% set choices = item_days[item.id] %}
                 <label>Day
-                  <select name="visit_date" {% if err %}autofocus aria-invalid="true"{% endif %}>
+                  <select name="visit_date" {% if err and err.field != "visit_time" %}autofocus aria-invalid="true"{% endif %}>
                     <option value="">No day yet</option>
                     {% for d, label in choices %}
                       <option value="{{ d.isoformat() }}" {% if d.isoformat() == current %}selected{% endif %}>{{ label }}</option>
@@ -122,7 +122,8 @@
                   </select>
                 </label>
                 <label>Time
-                  <input type="time" name="visit_time" value="{{ err.visit_time if err else (item.visit_time.strftime('%H:%M') if item.visit_time else '') }}">
+                  {{ time_select(err.visit_time if err else (item.visit_time.strftime('%H:%M') if item.visit_time else ''),
+                                 item_id=item.id, invalid=err and err.field == "visit_time") }}
                 </label>
                 <label>Notes
                   <textarea name="notes" maxlength="500" rows="2">{{ err.notes if err else (item.notes or '') }}</textarea>
@@ -138,7 +139,7 @@
 {% else %}
   <div class="empty">
     <p><strong>No places planned yet.</strong></p>
-    <p>Press <strong>💡 Suggested activities</strong> or <strong>🔎 Find a place</strong> on a destination above, then <strong>＋ Add to my plan</strong>.</p>
+    <p>Press <strong>🔎 Find a place</strong> on a destination above (or its tab), then <strong>＋ Add to my plan</strong>.</p>
   </div>
 {% endif %}
 </div>

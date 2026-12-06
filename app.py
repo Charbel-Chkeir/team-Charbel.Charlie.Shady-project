@@ -158,12 +158,13 @@ def inject_globals():
             "form_error": session.pop("form_error", None)}
 
 
-def keep_form_error(key, message, form):
+def keep_form_error(key, message, form, field="visit_date"):
     """Like flash(), but the message is shown INSIDE one form (key = that
     form's id, also used as #anchor so the page scrolls to it), and what the
-    user had chosen is kept, so nothing is lost and nothing "does nothing"."""
+    user had chosen is kept, so nothing is lost and nothing "does nothing".
+    field = the box to mark in red ("visit_date" or "visit_time")."""
     session["form_error"] = {
-        "key": key, "message": message,
+        "key": key, "message": message, "field": field,
         "trip_id": form.get("trip_id", "")[:10],
         "visit_date": form.get("visit_date", "")[:10],
         "visit_time": form.get("visit_time", "")[:5],
@@ -190,6 +191,32 @@ def day_choices(trip, lat=None, lon=None):
     first, last = (stop.start_date, stop.end_date) if stop else (trip.start_date, trip.end_date)
     days = [first + timedelta(days=n) for n in range((last - first).days + 1)]
     return stop, [(d, day_label(trip, d)) for d in days]
+
+
+def time_clash(trip, day, when, except_item=None):
+    """The place already planned on `day` at exactly `when` in this trip
+    (two places at the same time are not allowed), or None."""
+    if day is None or when is None:
+        return None
+    return next((i for i in trip.items if i is not except_item
+                 and i.visit_date == day and i.visit_time == when), None)
+
+
+def clash_message(trip, other):
+    return (f"At {other.visit_time:%H:%M} on {day_label(trip, other.visit_date)} you already have "
+            f"“{other.place_name}”. Choose another time.")
+
+
+def taken_times(trips):
+    """For the time menus (app.js disables the times already used):
+    {"<trip id>": {"2026-12-16": {"12:30": {"id": 5, "name": "Grand Théâtre"}}}}"""
+    taken = {}
+    for t in trips:
+        for i in t.items:
+            if i.visit_date and i.visit_time:
+                (taken.setdefault(str(t.id), {}).setdefault(i.visit_date.isoformat(), {})
+                 [i.visit_time.strftime("%H:%M")]) = {"id": i.id, "name": i.place_name}
+    return taken
 
 
 def other_trips(trip):
@@ -324,6 +351,7 @@ def place(xid):
     map_data = {"markers": [map_marker(data["lat"], data["lon"], "★", data["name"])], "zoom": 16}
     reviews, mine = reviews_for("place", xid)
     return render_template("place.html", place=data, trip_choices=trip_choices, chosen_trip=chosen,
+                           taken=taken_times(my_trips),
                            crumb=crumb, letters=STOP_LETTERS,
                            form_id=add_form_id(xid), map_data=map_data,
                            reviews=reviews, mine=mine, summary=review_summary("place", xid))
@@ -846,6 +874,7 @@ def trip_detail(trip_id):
     return render_template("trip.html", trip=trip, weather=weather, numbers=numbers,
                            moves=trip.move_options(), today=date.today(),
                            letters=STOP_LETTERS, other_trips=other_trips(trip),
+                           taken=taken_times([trip]),
                            # "Edit day" menu of each place: that city's days (or all days)
                            item_days={i.id: day_choices(trip, i.place_lat, i.place_lon)[1]
                                       for i in trip.items},
@@ -889,7 +918,7 @@ def trip_ideas(trip_id, position):
     planned = {i.place_xid for i in trip.items}
     return render_template("ideas.html", trip=trip, stop=stop, letter=STOP_LETTERS[stop.position],
                            result=result, problem=problem, kind=kind, stop_days=stop_days,
-                           q=q, q_error=q_error,
+                           q=q, q_error=q_error, taken=taken_times([trip]),
                            planned=planned, letters=STOP_LETTERS, other_trips=other_trips(trip))
 
 
@@ -956,8 +985,13 @@ def trip_item_add():
         problem = destination_day_error(item["place_name"], item["visit_date"], stop)
         if problem:
             errors["visit_date"] = problem
+    if not errors:
+        other = time_clash(trip, item["visit_date"], item["visit_time"])
+        if other and other.place_xid != item["place_xid"]:
+            errors["visit_time"] = clash_message(trip, other)
     if errors:
-        keep_form_error(form_id, "Not added. " + " ".join(errors.values()), request.form)
+        keep_form_error(form_id, "Not added. " + " ".join(errors.values()), request.form,
+                        field="visit_time" if "visit_time" in errors else "visit_date")
         return redirect(back)
 
     existing = next((i for i in trip.items if i.place_xid == item["place_xid"]), None)
@@ -998,8 +1032,16 @@ def trip_item_update(trip_id, item_id):
                                         stop_for_place(trip.stops, item.place_lat, item.place_lon))
         if problem:
             errors["visit_date"] = problem
+    # Same time as another place: refused -- but only if the day or time
+    # CHANGED (an old clash does not block saving new notes)
+    moved = (details.get("visit_date"), details.get("visit_time")) != (item.visit_date, item.visit_time)
+    if not errors and moved:
+        other = time_clash(trip, details["visit_date"], details["visit_time"], except_item=item)
+        if other:
+            errors["visit_time"] = clash_message(trip, other)
     if errors:                           # shown inside this place's edit box
-        keep_form_error(f"item-{item.id}", "Not saved. " + " ".join(errors.values()), request.form)
+        keep_form_error(f"item-{item.id}", "Not saved. " + " ".join(errors.values()), request.form,
+                        field="visit_time" if "visit_time" in errors else "visit_date")
     else:
         item.visit_date, item.visit_time = details["visit_date"], details["visit_time"]
         item.notes = details["notes"]

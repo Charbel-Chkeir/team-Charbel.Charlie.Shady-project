@@ -92,3 +92,27 @@
   {% endfor %}
 </ul>
 {% endmacro %}
+
+
+{# Time menu used everywhere a visit time is chosen (instead of <input type="time">):
+   every quarter of an hour, grouped Morning / Afternoon / Evening, so choosing
+   is one click (or the phone's wheel), nothing to type.
+   current = "12:30" or "". item_id = the place being edited (its own time is
+   not "taken"). app.js greys out the times already used that day, using the
+   data-taken map of the form (app.py taken_times); the server checks again. #}
+{% macro time_select(current="", id=none, item_id="", invalid=false) %}
+{% set slots = [] %}
+{% for h in range(6, 24) %}{% for m in [0, 15, 30, 45] %}{% set _ = slots.append("%02d:%02d" % (h, m)) %}{% endfor %}{% endfor %}
+<select name="visit_time" data-time-select {% if id %}id="{{ id }}"{% endif %}
+        {% if item_id %}data-item="{{ item_id }}"{% endif %} {% if invalid %}aria-invalid="true"{% endif %}>
+  <option value="">No time</option>
+  {% if current and current not in slots %}<option value="{{ current }}" selected>{{ current }}</option>{% endif %}
+  {% for label, first, last in [("Morning", 6, 12), ("Afternoon", 12, 18), ("Evening", 18, 24)] %}
+    <optgroup label="{{ label }}">
+      {% for t in slots if first <= t[:2] | int < last %}
+        <option value="{{ t }}" {% if t == current %}selected{% endif %}>{{ t }}</option>
+      {% endfor %}
+    </optgroup>
+  {% endfor %}
+</select>
+{% endmacro %}

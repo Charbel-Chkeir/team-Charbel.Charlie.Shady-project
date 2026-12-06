@@ -46,7 +46,11 @@
 
   <main class="container" id="main">
     {% with messages = get_flashed_messages() %}
-      {% if messages %}<div class="flash" role="status">{% for m in messages %}<p>{{ m }}</p>{% endfor %}</div>{% endif %}
+      {# data-autohide: app.js hides the message after a few seconds (✕ closes it now) #}
+      {% if messages %}<div class="flash" role="status" data-autohide>
+        <div>{% for m in messages %}<p>{{ m }}</p>{% endfor %}</div>
+        <button type="button" class="flash-close" data-flash-close aria-label="Close this message">✕</button>
+      </div>{% endif %}
     {% endwith %}
     {% block content %}{% endblock %}
   </main>

@@ -18,7 +18,7 @@ only user accounts and what users create (favorites, trips, reviews, photos).
 | For | Feature |
 |---|---|
 | Everyone | Search a city with **suggestions while typing** ("Florence, Tuscany, Italy" or "Florence, Alabama") · **find a place by name inside the city** (the search never jumps to another city) · filter attractions by **8 categories** · **pagination** · numbered **map** of the results · attraction page with photo, description, address, Wikipedia/website links and a map · **7-day weather** for any place |
-| Logged-in users | **Favorites** (save / remove) · **Trips with several destinations** (up to 10 cities, each with its own arrival and departure dates) · **Trip navigation**: one tab per destination, "Switch trip" menu, breadcrumb on places opened from a trip · **Suggested activities** and **🔎 Find a place in <city>** for each destination, added to the plan in one click (then back to the trip page) · days offered = the days spent in that place's city; a wrong day is refused with the message **inside the form** · **date picker** that closes on the first click · **Itinerary**: a day and a **time** for each place, notes, reorder (↑ ↓), edit, remove · trip page with the **route A → B → C**, the **weather of each city** and a map · **upcoming / past trips** kept |
+| Logged-in users | **Favorites** (save / remove) · **Trips with several destinations** (up to 10 cities, each with its own arrival and departure dates) · **Trip navigation**: one tab per destination, "Switch trip" menu, breadcrumb on places opened from a trip · **Suggested activities** and **🔎 Find a place in <city>** for each destination, added to the plan in one click (then back to the trip page) · days offered = the days spent in that place's city; a wrong day is refused with the message **inside the form** · **date picker** that closes on the first click · times chosen from a menu (every 15 min) where the times **already used that day are greyed out**: two places cannot be at the same time · short messages ("Added …") that **disappear by themselves** · **Itinerary**: a day and a **time** for each place, notes, reorder (↑ ↓), edit, remove · trip page with the **route A → B → C**, the **weather of each city** and a map · **upcoming / past trips** kept |
 | Travellers sharing | **Reviews** of places and cities: **1 to 5 stars**, a comment, the visit date, up to **4 photos** (location data removed), the name to show · average rating on place, search and city pages · one review per person, editable and deletable by its author |
 | Accounts | Sign up, log in, log out (sessions, hashed passwords) — written by the team |
 
@@ -194,7 +194,7 @@ HSTS and the proxy fix, and to refuse to start without `SECRET_KEY`.
 
 ## Testing
 
-**132 automated tests** (`python3 -m unittest -v`) — no internet or API key needed,
+**136 automated tests** (`python3 -m unittest -v`) — no internet or API key needed,
 also run against PostgreSQL. Plus a manual browser checklist and curl checks.
 Details: [docs/TESTING.md](docs/TESTING.md).
 
@@ -219,7 +219,7 @@ check_api.py        quick live check of the key and both APIs
 templates/          Jinja pages (_macros.html = shared pieces)
 static/             style.css, js/app.js, js/map.js, js/dates.js, vendor/leaflet/, vendor/flatpickr/
                     style-pretty.css = optional theme, NOT linked yet (see below)
-tests/              132 unittest tests
+tests/              136 unittest tests
 docs/               SECURITY.md, TESTING.md, AI_STATEMENT.md
 requirements.txt    pinned dependencies · Procfile  start command for Render
 ```
