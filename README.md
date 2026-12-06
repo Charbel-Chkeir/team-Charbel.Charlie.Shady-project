@@ -17,8 +17,8 @@ only user accounts and what users create (favorites, trips, reviews, photos).
 
 | For | Feature |
 |---|---|
-| Everyone | Search a city · filter attractions by **8 categories** · **pagination** · numbered **map** of the results · attraction page with photo, description, address, Wikipedia/website links and a map · **7-day weather** for any place |
-| Logged-in users | **Favorites** (save / remove) · **Trips with several destinations** (up to 10 cities, each with its own arrival and departure dates) · **Suggested activities** (💡 Ideas) for each destination, added to the plan in one click · **Itinerary**: a day and a **time** for each place, notes, reorder (↑ ↓), edit, remove · trip page with the **route A → B → C**, the **weather of each city** and a map · **upcoming / past trips** kept |
+| Everyone | Search a city with **suggestions while typing** ("Florence, Tuscany, Italy" or "Florence, Alabama") · **find a place by name inside the city** (the search never jumps to another city) · filter attractions by **8 categories** · **pagination** · numbered **map** of the results · attraction page with photo, description, address, Wikipedia/website links and a map · **7-day weather** for any place |
+| Logged-in users | **Favorites** (save / remove) · **Trips with several destinations** (up to 10 cities, each with its own arrival and departure dates) · **Trip navigation**: one tab per destination, "Switch trip" menu, breadcrumb on places opened from a trip · **Suggested activities** and **🔎 Find a place in <city>** for each destination, added to the plan in one click (then back to the trip page) · days offered = the days spent in that place's city; a wrong day is refused with the message **inside the form** · **date picker** that closes on the first click · **Itinerary**: a day and a **time** for each place, notes, reorder (↑ ↓), edit, remove · trip page with the **route A → B → C**, the **weather of each city** and a map · **upcoming / past trips** kept |
 | Travellers sharing | **Reviews** of places and cities: **1 to 5 stars**, a comment, the visit date, up to **4 photos** (location data removed), the name to show · average rating on place, search and city pages · one review per person, editable and deletable by its author |
 | Accounts | Sign up, log in, log out (sessions, hashed passwords) — written by the team |
 
@@ -29,8 +29,8 @@ states ("Searching…"), empty states and friendly error pages.
 
 - **Backend:** Python, Flask, Flask-SQLAlchemy, Flask-WTF (CSRF), Flask-Limiter (rate limits), gunicorn
 - **Database:** PostgreSQL on Render (SQLite locally)
-- **Frontend:** Jinja templates, CSS (no framework), small vanilla JavaScript, Leaflet maps (self-hosted)
-- **External APIs:** [OpenTripMap](https://dev.opentripmap.org) (cities, attractions, details) · [Open-Meteo](https://open-meteo.com) (weather, no key) · map tiles © OpenStreetMap
+- **Frontend:** Jinja templates, CSS (no framework), small vanilla JavaScript, Leaflet maps and flatpickr date picker (both self-hosted)
+- **External APIs:** [OpenTripMap](https://dev.opentripmap.org) (cities, attractions, details) · [Open-Meteo](https://open-meteo.com) (weather and city suggestions, no key) · map tiles © OpenStreetMap
 
 ## Architecture
 
@@ -134,9 +134,10 @@ coordinates are kept so lists and maps need no extra API calls.
 | Method | Route | Login | Purpose |
 |---|---|---|---|
 | GET | `/` | | Home: search form |
-| GET | `/search?city=&kind=&page=` | | Attractions of a city (category, page), weather, map |
+| GET | `/search?city=&country=&kind=&page=&q=` | | Attractions of a city (category, page, name filter `q`), weather, map; `country` comes from a suggestion |
 | GET | `/place/<xid>` | | Attraction details, map, save / add to trip |
 | GET | `/weather?lat=&lon=&name=` | | 7-day forecast |
+| GET | `/api/cities?q=` | | City suggestions while typing (JSON, at least 3 letters) |
 | GET, POST | `/signup`, `/login` | | Create an account / log in |
 | POST | `/logout` | ✓ | Log out (clears the session) |
 | GET | `/favorites` | ✓ | My favorites |
@@ -193,7 +194,7 @@ HSTS and the proxy fix, and to refuse to start without `SECRET_KEY`.
 
 ## Testing
 
-**112 automated tests** (`python3 -m unittest -v`) — no internet or API key needed,
+**132 automated tests** (`python3 -m unittest -v`) — no internet or API key needed,
 also run against PostgreSQL. Plus a manual browser checklist and curl checks.
 Details: [docs/TESTING.md](docs/TESTING.md).
 
@@ -216,9 +217,9 @@ photos.py           checks and cleans uploaded photos (Pillow, metadata removed)
 reset_db.py         drop and recreate the tables
 check_api.py        quick live check of the key and both APIs
 templates/          Jinja pages (_macros.html = shared pieces)
-static/             style.css, js/app.js, js/map.js, vendor/leaflet/
+static/             style.css, js/app.js, js/map.js, js/dates.js, vendor/leaflet/, vendor/flatpickr/
                     style-pretty.css = optional theme, NOT linked yet (see below)
-tests/              112 unittest tests
+tests/              132 unittest tests
 docs/               SECURITY.md, TESTING.md, AI_STATEMENT.md
 requirements.txt    pinned dependencies · Procfile  start command for Render
 ```
@@ -235,7 +236,7 @@ Work was done on feature branches merged through pull requests
 (`feature/auth`, `feature/models`, `feature/api-client`, `feature/search-routes`,
 `feature/trips`, `feature/ui`, `feature/hardening`, `feature/docs`,
 `feature/multi-destination`, `feature/timing`, `feature/ideas`, `feature/reviews`,
-`feature/pretty-theme`).
+`feature/pretty-theme`, `feature/navigation`).
 
 ## Optional theme (`static/style-pretty.css`)
 
@@ -258,4 +259,4 @@ What it did, what we decided, and how every part was verified and tested:
 ## Credits
 
 Places data © [OpenTripMap](https://opentripmap.io) and [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL), descriptions from Wikipedia ·
-Weather: [Open-Meteo](https://open-meteo.com) (CC BY 4.0) · Maps: [Leaflet](https://leafletjs.com) (BSD-2-Clause), tiles © OpenStreetMap.
+Weather and city suggestions: [Open-Meteo](https://open-meteo.com) (CC BY 4.0), city data based on [GeoNames](https://www.geonames.org) · Maps: [Leaflet](https://leafletjs.com) (BSD-2-Clause), tiles © OpenStreetMap · Date picker: [flatpickr](https://flatpickr.js.org) (MIT).

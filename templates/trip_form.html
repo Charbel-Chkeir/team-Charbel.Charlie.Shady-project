@@ -8,7 +8,10 @@
 <li class="stop-row{% if r.error %} has-error{% endif %}">
   <span class="num stop-letter" aria-hidden="true">{{ number }}</span>
   <label>City
-    <input type="text" name="stop_city" value="{{ r.city }}" maxlength="80" placeholder="e.g. Rome">
+    <input type="text" name="stop_city" value="{{ r.city }}" maxlength="80" placeholder="e.g. Rome"
+           autocomplete="off" data-city-suggest>
+    <!-- country of the chosen suggestion ("IT"): the server then finds THAT city -->
+    <input type="hidden" name="stop_country" value="{{ r.country }}">
   </label>
   <label>Arrival
     <input type="date" name="stop_start" value="{{ r.start }}">

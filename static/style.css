@@ -89,7 +89,8 @@ button:disabled { opacity: .7; cursor: progress; }
 .btn.remove { background: var(--err); }
 .btn.save:hover, .btn.remove:hover { filter: brightness(.92); }
 
-input[type=text], input[type=email], input[type=password], input[type=date], input[type=time], select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=date], input[type=time],
+input[type=search], select, textarea {
   padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 10px; font: inherit;
   font-weight: 400; background: #fff; color: var(--text); width: 100%;
 }
@@ -299,17 +300,104 @@ a.card:hover, .card:hover { border-color: var(--blue); box-shadow: var(--shadow)
 .route-city { font-weight: 700; color: var(--navy); }
 .route-city small { color: var(--muted); font-weight: 600; }
 .route-dates { font-size: .85rem; color: #475569; }
-.route-find { font-size: .85rem; text-decoration: none; font-weight: 600; }
 .route-stop + .route-stop { position: relative; }
-.route-links { display: flex; gap: .8rem; }
+/* The destination's buttons: one under the other, same width */
+.route-actions { display: flex; flex-direction: column; gap: .35rem; margin-top: .55rem; }
+.route-actions .btn { text-align: center; }
+.btn.small { padding: .4rem .8rem; font-size: .88rem; border-radius: 8px; }
+
+/* Trip navigation (templates/_trip_nav.html): back to all trips, switch trip,
+   one tab per destination */
+.trip-nav { margin: -.3rem 0 1rem; }
+.trip-nav-bar { display: flex; justify-content: space-between; align-items: center; gap: 1rem;
+                margin-bottom: .5rem; }
+.trip-nav-all { text-decoration: none; font-weight: 600; font-size: .92rem; }
+.trip-switch { position: relative; }
+.trip-switch summary { cursor: pointer; list-style: none; font-weight: 600; font-size: .92rem; color: var(--navy);
+                       border: 1px solid var(--line); border-radius: 8px; padding: .3rem .7rem; background: #fff; }
+.trip-switch summary::-webkit-details-marker { display: none; }
+.trip-switch summary::after { content: " ▾"; }
+.trip-switch[open] summary::after { content: " ▴"; }
+.trip-switch ul { position: absolute; right: 0; top: calc(100% + .3rem); z-index: 1100; list-style: none;
+                  margin: 0; padding: .3rem; min-width: 260px; max-height: 60vh; overflow-y: auto;
+                  background: #fff; border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); }
+.trip-switch a { display: flex; flex-direction: column; padding: .45rem .6rem; border-radius: 8px;
+                 text-decoration: none; color: var(--text); }
+.trip-switch a:hover { background: var(--bg); }
+.trip-switch small { color: var(--muted); }
+/* Tabs: they scroll sideways on a phone instead of breaking the page */
+.trip-tabs { display: flex; gap: .4rem; list-style: none; margin: 0; padding: 0 0 .2rem; overflow-x: auto;
+             border-bottom: 2px solid var(--line); }
+.trip-tabs a { display: flex; align-items: center; gap: .4rem; white-space: nowrap; padding: .5rem .8rem;
+               border-radius: 10px 10px 0 0; text-decoration: none; color: #334155; font-weight: 600;
+               border-bottom: 3px solid transparent; margin-bottom: -.2rem; }
+.trip-tabs a:hover { background: var(--bg); color: var(--navy); }
+.trip-tabs a[aria-current="page"] { color: var(--navy); border-bottom-color: var(--accent); background: var(--bg); }
+.trip-tabs small { color: var(--muted); font-weight: 400; font-size: .8rem; }
+.trip-tabs .stop-letter { min-width: 1.4rem; height: 1.4rem; font-size: .75rem; }
+
+/* Breadcrumb on a place opened from a trip: My trips › Italy › B Florence › Uffizi */
+.breadcrumb ol { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem .45rem; list-style: none;
+                 margin: 0 0 .4rem; padding: 0; font-size: .9rem; }
+.breadcrumb li + li::before { content: "›"; color: var(--muted); margin-right: .45rem; }
+.breadcrumb a { text-decoration: none; font-weight: 600; display: inline-flex; align-items: center; gap: .3rem; }
+.breadcrumb a:hover { text-decoration: underline; }
+.breadcrumb [aria-current] { color: var(--muted); }
+.breadcrumb .stop-letter { min-width: 1.25rem; height: 1.25rem; font-size: .7rem; }
+
+/* "Find a place in <city>": a labelled box that searches INSIDE the city */
+.place-find { flex-direction: column; align-items: stretch; gap: .3rem; max-width: 520px; }
+.place-find label { font-weight: 700; color: var(--navy); }
+.place-find-row { display: flex; gap: .5rem; }
+.place-find-row input { flex: 1 1 auto; width: auto; min-width: 0; }
+.place-find-row button { white-space: nowrap; }
+.trip-tabs { position: relative; }      /* offsetLeft of the tabs is measured from here (app.js) */
+.place-find .error { margin: 0; }
+.change-city { margin: .2rem 0 .6rem; font-size: .92rem; }
+.change-city summary { cursor: pointer; color: var(--blue); font-weight: 600; width: max-content; }
+.change-city .search { margin-top: .4rem; }
+
+/* City suggestions under a city box (app.js section 8) */
+.suggest-wrap { position: relative; display: block; min-width: 0; }
+.suggest-wrap > input { width: 100%; }
+/* in the one-line search bars it takes the input's place (in a column, e.g.
+   a trip form label, a flex-basis would become a HEIGHT: so only here) */
+.search .suggest-wrap { flex: 1 1 240px; }
+.search.compact .suggest-wrap { flex-basis: 200px; }
+.suggest-list { position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 1200; margin: 0; padding: .25rem;
+                list-style: none; background: #fff; border: 1px solid var(--line); border-radius: 10px;
+                box-shadow: 0 12px 30px rgba(15, 23, 42, .18); max-height: 18rem; overflow-y: auto; text-align: left; }
+.suggest-list li { display: flex; flex-direction: column; padding: .45rem .65rem; border-radius: 8px; cursor: pointer;
+                   color: var(--text); line-height: 1.3; }
+.suggest-list li small { color: var(--muted); font-size: .8rem; }
+.suggest-list li:hover, .suggest-list li[aria-selected="true"] { background: #eaf1fb; }
+.suggest-list li[aria-selected="true"] { box-shadow: inset 3px 0 0 var(--blue); }
+
+/* Date picker (flatpickr, static/js/dates.js): our colours and font */
+input.date-shown { padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 10px; font: inherit;
+                   background: #fff; color: var(--text); width: 100%; cursor: pointer; }
+input.date-shown[aria-invalid="true"] { border-color: var(--err); }
+.flatpickr-calendar { font-family: inherit; box-shadow: 0 12px 30px rgba(15, 23, 42, .18); }
+.flatpickr-day.selected, .flatpickr-day.selected:hover, .flatpickr-day.selected:focus {
+  background: var(--blue); border-color: var(--blue); }
+.flatpickr-day.today { border-color: var(--accent); }
+.flatpickr-day:focus { outline: 3px solid var(--accent); outline-offset: -2px; }
+
+/* Error shown INSIDE the form that failed (app.py keep_form_error) */
+.form-error { flex-basis: 100%; margin: 0 0 .5rem; padding: .55rem .8rem; border-radius: 8px;
+              background: #fdecea; border: 1px solid #f5c2bd; border-left: 4px solid var(--err);
+              color: #8f2318; font-weight: 600; font-size: .92rem; }
+select[aria-invalid="true"], input[aria-invalid="true"] { border-color: var(--err); }
+/* #add-W123 / #item-5 anchors: stop below the sticky header, not under it */
+[id^="add-"], .stop { scroll-margin-top: 5.5rem; }
 .ideas { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
 .idea { padding: .9rem; gap: .3rem; background: #fff; }
 .idea-name { font-weight: 700; color: var(--navy); text-decoration: none; }
 .idea-name:hover { color: var(--blue); text-decoration: underline; }
 .idea-add { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; padding-top: .5rem; }
-.idea-add select { flex: 1 1 120px; width: auto; padding: .4rem .5rem; }
-.idea-add input[type=time] { flex: 0 1 110px; width: auto; padding: .4rem .5rem; }
-.idea-add .btn { padding: .4rem .9rem; }
+.idea-add select { flex: 1 1 100%; width: 100%; min-width: 0; padding: .4rem .5rem; }   /* "Day 2 · Wed 09 Dec · Beirut → Byblos" */
+.idea-add input[type=time] { flex: 1 1 110px; width: auto; padding: .4rem .5rem; }
+.idea-add .btn { padding: .45rem .9rem; flex: 1 1 100%; }
 .idea-added { margin: auto 0 0; padding-top: .5rem; color: var(--green); font-weight: 700; }
 h1 .stop-letter { vertical-align: middle; background: var(--accent); color: var(--navy); }
 .weather-city { margin: 0; font-size: .95rem; min-width: 110px; }
@@ -405,6 +493,7 @@ h1 .stop-letter { vertical-align: middle; background: var(--accent); color: var(
   .js .nav.open nav { display: flex; }
   .search.big { flex-direction: column; }
   .search.big input, .search.big select, .search.big button { flex: 1 1 auto; width: 100%; }
+  .search.big .suggest-wrap { flex: 1 1 auto; width: 100%; }
   .weather-table { font-size: .85rem; }
   .weather-table th, .weather-table td { padding: .4rem .25rem; }
   .stop-notes, .stop-edit { margin-left: 0; }

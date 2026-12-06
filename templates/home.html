@@ -13,7 +13,11 @@
     <label class="visually-hidden" for="city">City</label>
     <input id="city" type="text" name="city" value="{{ form.get('city', '') }}"
            placeholder="Type a city: Beirut, Rome, Paris…" maxlength="80" autocomplete="off" required
+           data-city-suggest
            {% if errors.get('city') %}aria-invalid="true" aria-describedby="city-error"{% endif %}>
+    <!-- Filled by app.js when a suggestion is chosen ("IT"): the search then
+         finds THAT city, not another city with the same name -->
+    <input type="hidden" name="country" value="{{ form.get('country', '') }}">
 
     <label class="visually-hidden" for="kind">Category</label>
     <select id="kind" name="kind">

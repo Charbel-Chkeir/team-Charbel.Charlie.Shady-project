@@ -5,6 +5,7 @@ Every function takes the submitted form (request.form) and returns
 means the input is valid. The browser's own checks (type="email", required...)
 can be bypassed with curl / Thunder Client, so the SERVER always re-checks.
 """
+import math
 import re
 from datetime import date, datetime
 
@@ -96,13 +97,36 @@ def validate_place(form):
 CITY_MIN, CITY_MAX = 2, 80
 CITY_CHARS = " -'.,"        # besides letters: "Rio de Janeiro", "Saint-Malo", "Ta' Xbiex"
 PAGE_MAX = 100
+QUERY_MAX = 60                  # "find a place in this city" box
+QUERY_CHARS = " -'.,&()"
+
+
+def clean_country(text):
+    """Optional 2-letter country code from a city suggestion ("IT"), else ""."""
+    text = (text or "").strip().upper()
+    return text if len(text) == 2 and text.isascii() and text.isalpha() else ""
+
+
+def clean_place_query(text):
+    """The "Find a place in <city>" box. Returns (query, error or None).
+    Empty = no filter. Letters (any language), digits and a few symbols."""
+    query = " ".join((text or "").split())
+    if query == "":
+        return "", None
+    if len(query) > QUERY_MAX:
+        return query[:QUERY_MAX], f"Keep it under {QUERY_MAX} characters."
+    if not all(ch.isalnum() or ch in QUERY_CHARS for ch in query):
+        return "", "Use letters, numbers, spaces and - ' . , & ( ) only."
+    return query, None
 
 
 def validate_search(args, categories):
     """Check /search?city=...&kind=...&page=...
 
     `categories` = api_client.CATEGORIES (the only allowed kind values).
-    Returns (errors, {"city", "kind", "page"}).
+    Optional: country=IT (chosen from the suggestions: the exact city) and
+    q=museum (find places by name INSIDE this city).
+    Returns (errors, {"city", "kind", "page", "country", "q"}).
     """
     errors = {}
     city = " ".join(args.get("city", "").split())      # trim + collapse spaces
@@ -129,7 +153,11 @@ def validate_search(args, categories):
     else:
         page = int(page_text)
 
-    return errors, {"city": city, "kind": kind, "page": page}
+    query, problem = clean_place_query(args.get("q", ""))
+    if problem:
+        errors["q"] = problem
+    return errors, {"city": city, "kind": kind, "page": page,
+                    "country": clean_country(args.get("country", "")), "q": query}
 
 
 def _number(text, low, high):
@@ -210,6 +238,7 @@ def validate_trip(form):
     cities = form.getlist("stop_city")
     starts = form.getlist("stop_start")
     ends = form.getlist("stop_end")
+    countries = form.getlist("stop_country")   # hidden, filled by a city suggestion
     rows = max(len(cities), len(starts), len(ends))
 
     stops = []
@@ -236,7 +265,9 @@ def validate_trip(form):
                        f"(the day you leave {prev['city']}).")
         if problem:
             errors[f"stop-{row}"] = problem
-        stops.append({"row": row, "city": city, "start_date": start, "end_date": end})
+        country = clean_country(countries[row]) if row < len(countries) else ""
+        stops.append({"row": row, "city": city, "start_date": start, "end_date": end,
+                      "country_hint": country})
 
     if not stops:
         errors["stops"] = "Add at least one destination."
@@ -294,6 +325,47 @@ def validate_trip_item(form, trip):
     place.pop("place_image", None)               # trip items do not store images
     place.update(details)
     return errors, place
+
+
+# ---------- which destination is a place in? (multi-destination trips) ----------
+NEAR_KM = 50          # a place up to 50 km from a city belongs to that city
+
+
+def distance_km(lat1, lon1, lat2, lon2):
+    """Distance on the Earth's surface (haversine formula), in km."""
+    lat1, lon1, lat2, lon2 = map(math.radians, (lat1, lon1, lat2, lon2))
+    a = (math.sin((lat2 - lat1) / 2) ** 2
+         + math.cos(lat1) * math.cos(lat2) * math.sin((lon2 - lon1) / 2) ** 2)
+    return 6371 * 2 * math.asin(math.sqrt(a))
+
+
+def stop_for_place(stops, lat, lon, position=""):
+    """The destination (TripStop) a place belongs to, or None.
+    1. The form says it (hidden "stop" field on the ideas page of that city).
+    2. Otherwise the closest destination, if it is less than NEAR_KM away.
+    None = unknown (no coordinates) or far from every city: no city check."""
+    if str(position).isdecimal():
+        chosen = next((s for s in stops if s.position == int(position)), None)
+        if chosen:
+            return chosen
+    if lat is None or lon is None:
+        return None
+    near = [(distance_km(lat, lon, s.lat, s.lon), s) for s in stops if s.lat is not None]
+    near = [(km, s) for km, s in near if km <= NEAR_KM]
+    return min(near, key=lambda pair: pair[0])[1] if near else None
+
+
+def destination_day_error(place_name, visit_date, stop):
+    """Error text if the chosen day is not one of the days spent in the
+    place's city (e.g. a museum in Florence on a day you are in Rome)."""
+    if stop is None or visit_date is None or stop.start_date <= visit_date <= stop.end_date:
+        return None
+    if stop.start_date == stop.end_date:
+        when = f"only on {stop.start_date:%a %d %b}"
+    else:
+        when = f"from {stop.start_date:%a %d %b} to {stop.end_date:%a %d %b}"
+    return (f"“{place_name}” is in {stop.city}, and you are in {stop.city} {when}. "
+            f"Choose one of those days, or “No day yet”.")
 
 
 # ---------- reviews (1-5 stars, comment, visit date, display name) ----------

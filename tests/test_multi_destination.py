@@ -141,7 +141,8 @@ class MultiDestinationTests(unittest.TestCase):
     # ---------- edit ----------
     def test_edit_reuses_known_cities_and_unschedules(self):
         _, trip_id = self.create([("Beirut", day(10), day(11)), ("Byblos", day(11), day(14))])
-        self.user.add_place(trip_id, visit_date=day(14))            # on the last day
+        self.user.add_place(trip_id, visit_date=day(14),            # on the last day,
+                            place_lat="34.12", place_lon="35.65")   # a place in Byblos
         self.get_mock.reset_mock()
         r = self.user.post(f"/trips/{trip_id}/edit", trip_form("Shorter", [
             ("Beirut", day(10), day(11)), ("Tyre", day(11), day(12))]))

@@ -84,7 +84,8 @@
         </label>
         <div class="date-row">
           <label>When did you go? <small>(optional)</small>
-            <input type="date" name="visited_on" value="{{ mine.visited_on.isoformat() if mine and mine.visited_on else '' }}">
+            <input type="date" name="visited_on" max="{{ today.isoformat() }}"
+                   value="{{ mine.visited_on.isoformat() if mine and mine.visited_on else '' }}">
           </label>
           <label>Name shown with your review
             <input type="text" name="display_name" maxlength="40" value="{{ current_user.display_name or '' }}" placeholder="A WanderWise traveller">

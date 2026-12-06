@@ -7,9 +7,15 @@
   <meta name="csrf-token" content="{{ csrf_token() }}">
   <title>{% block title %}WanderWise{% endblock %} · WanderWise</title>
   <link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+  <!-- Date picker (self-hosted, see static/vendor/flatpickr/README.txt); before
+       style.css so our colours win -->
+  <link rel="stylesheet" href="{{ url_for('static', filename='vendor/flatpickr/flatpickr.min.css') }}">
   <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
   {% block head %}{% endblock %}
-  <!-- defer: download now, run after the HTML is parsed (Week 5) -->
+  <!-- defer: download now, run after the HTML is parsed (Week 5), IN THIS ORDER:
+       the picker library, our date boxes, then app.js (which uses both) -->
+  <script src="{{ url_for('static', filename='vendor/flatpickr/flatpickr.min.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/dates.js') }}" defer></script>
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
 </head>
 <body>
@@ -51,6 +57,7 @@
     <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>
     (ODbL) and Wikipedia · Weather by
     <a href="https://open-meteo.com" target="_blank" rel="noopener noreferrer">Open-Meteo</a>
+    · City suggestions based on <a href="https://www.geonames.org" target="_blank" rel="noopener noreferrer">GeoNames</a>
     · Map <a href="https://leafletjs.com" target="_blank" rel="noopener noreferrer">Leaflet</a>
   </footer>
   {% block scripts %}{% endblock %}

@@ -84,7 +84,13 @@ window.addEventListener("pageshow", function () {
 
 /* 4. Trip form: add / remove destination rows ---------------------------
    The rows are plain inputs with repeated names (stop_city, stop_start,
-   stop_end); the server reads them in order and validates everything again. */
+   stop_end); the server reads them in order and validates everything again.
+   Dates go through window.WanderWiseDates (dates.js, the date picker). */
+var dates = window.WanderWiseDates || {           // dates.js missing: plain inputs
+  enhance: function () {},
+  setValue: function (input, value) { input.value = value || ""; },
+  setMin: function (input, value) { input.min = value || ""; }
+};
 var stopList = document.querySelector("[data-stop-list]");
 var addStop = document.querySelector("[data-add-stop]");
 var stopTemplate = document.getElementById("stop-row-template");
@@ -97,14 +103,33 @@ function renumberStops() {
   addStop.disabled = rows.length >= Number(stopList.dataset.max);
 }
 
+// In one row, the departure calendar starts at the arrival day; if the
+// arrival moves after the departure, the departure is emptied.
+function linkRowDates(row) {
+  var start = row.querySelector("input[name=stop_start]");
+  var end = row.querySelector("input[name=stop_end]");
+  dates.setMin(end, start.value);
+  start.addEventListener("change", function () {
+    dates.setMin(end, start.value);
+    if (end.value && start.value && end.value < start.value) {
+      dates.setValue(end, "");
+    }
+  });
+}
+
 if (stopList && addStop && stopTemplate) {
+  stopList.querySelectorAll(".stop-row").forEach(linkRowDates);
+
   addStop.addEventListener("click", function () {
     var row = stopTemplate.content.firstElementChild.cloneNode(true);
+    stopList.appendChild(row);
+    row.querySelectorAll('input[type="date"]').forEach(dates.enhance);
     // Convenience: the new city starts on the day the previous one ends.
     var departures = stopList.querySelectorAll("input[name=stop_end]");
-    var lastDeparture = departures.length ? departures[departures.length - 1].value : "";
-    row.querySelector("input[name=stop_start]").value = lastDeparture;
-    stopList.appendChild(row);
+    var lastDeparture = departures.length > 1 ? departures[departures.length - 2].value : "";
+    dates.setValue(row.querySelector("input[name=stop_start]"), lastDeparture);
+    linkRowDates(row);
+    setupCitySuggest(row.querySelector("[data-city-suggest]"));
     renumberStops();
     row.querySelector("input[name=stop_city]").focus();
   });
@@ -117,8 +142,9 @@ if (stopList && addStop && stopTemplate) {
     if (stopList.querySelectorAll(".stop-row").length > 1) {
       button.closest(".stop-row").remove();       // keep at least one row
     } else {
-      button.closest(".stop-row").querySelectorAll("input").forEach(function (input) {
-        input.value = "";
+      // input[name]: the real fields (the picker's readable copies have no name)
+      button.closest(".stop-row").querySelectorAll("input[name]").forEach(function (input) {
+        dates.setValue(input, "");
       });
     }
     renumberStops();
@@ -136,4 +162,235 @@ if (toggle) {
     var open = header.classList.toggle("open");
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
   });
+}
+
+
+/* 6. "Add to a trip": show only the days of the chosen trip -------------
+   The day menu has one <optgroup> per trip. Without JavaScript every group
+   is shown and the server still refuses a day outside the trip. */
+document.querySelectorAll("[data-trip-select]").forEach(function (tripSelect) {
+  var daySelect = tripSelect.form.querySelector("[data-day-select]");
+  if (!daySelect) {
+    return;
+  }
+  function showDaysOfChosenTrip() {
+    daySelect.querySelectorAll("optgroup").forEach(function (group) {
+      var mine = group.dataset.trip === tripSelect.value;
+      group.hidden = !mine;           // hidden: Chrome, Firefox
+      group.disabled = !mine;         // disabled: also Safari
+    });
+    var chosen = daySelect.options[daySelect.selectedIndex];
+    if (chosen && chosen.parentElement.disabled) {
+      daySelect.value = "";           // a day of another trip -> "No day yet"
+    }
+  }
+  tripSelect.addEventListener("change", showDaysOfChosenTrip);
+  showDaysOfChosenTrip();
+});
+
+
+/* 7. "Switch trip" menu: close it when clicking anywhere else ---------- */
+document.addEventListener("click", function (event) {
+  document.querySelectorAll(".trip-switch[open]").forEach(function (menu) {
+    if (!menu.contains(event.target)) {
+      menu.open = false;
+    }
+  });
+});
+
+
+/* 8. City suggestions while typing --------------------------------------
+   For every <input data-city-suggest>: after a short pause, ask OUR server
+   (/api/cities?q=flor -> app.py -> Open-Meteo) and list up to 6 cities under
+   the box. Choosing one fills the city AND the hidden "country" field next
+   to it, so the server looks for THAT city (Florence, Italy -- not
+   Florence, USA). Typing by hand still works: no suggestion is required.
+   Keyboard: Down / Up move, Enter chooses, Esc closes (ARIA "combobox"). */
+var suggestBoxes = 0;
+
+function setupCitySuggest(input) {
+  if (!input || input.dataset.suggestReady) {
+    return;
+  }
+  input.dataset.suggestReady = "yes";
+  var scope = input.closest(".stop-row") || input.form;
+  var countryField = scope ? scope.querySelector("input[name=country], input[name=stop_country]") : null;
+  suggestBoxes += 1;
+  var listId = "city-suggestions-" + suggestBoxes;
+
+  // <span class="suggest-wrap"> <input> <ul list> <span status> </span>
+  var wrap = document.createElement("span");
+  wrap.className = "suggest-wrap";
+  input.parentNode.insertBefore(wrap, input);
+  wrap.appendChild(input);
+  var list = document.createElement("ul");
+  list.id = listId;
+  list.className = "suggest-list";
+  list.setAttribute("role", "listbox");
+  list.setAttribute("aria-label", "Suggested cities");
+  list.hidden = true;
+  wrap.appendChild(list);
+  var status = document.createElement("span");     // read aloud by screen readers
+  status.className = "visually-hidden";
+  status.setAttribute("role", "status");
+  wrap.appendChild(status);
+
+  input.setAttribute("role", "combobox");
+  input.setAttribute("aria-autocomplete", "list");
+  input.setAttribute("aria-expanded", "false");
+  input.setAttribute("aria-controls", listId);
+
+  var cities = [];
+  var active = -1;                 // highlighted suggestion (-1 = none)
+  var timer = null;
+  var pending = null;              // the request still running, if any
+  var chosenText = input.value.trim();   // a city shown when the page opened keeps its country
+
+  function close() {
+    list.hidden = true;
+    input.setAttribute("aria-expanded", "false");
+    input.removeAttribute("aria-activedescendant");
+    active = -1;
+  }
+
+  function highlight(index) {
+    var items = list.children;
+    if (items[active]) {
+      items[active].setAttribute("aria-selected", "false");
+    }
+    active = index;
+    if (items[active]) {
+      items[active].setAttribute("aria-selected", "true");
+      input.setAttribute("aria-activedescendant", items[active].id);
+      items[active].scrollIntoView({ block: "nearest" });
+    }
+  }
+
+  function choose(index) {
+    var city = cities[index];
+    if (!city) {
+      return;
+    }
+    input.value = city.name;
+    chosenText = city.name;
+    if (countryField) {
+      countryField.value = city.country;
+    }
+    close();
+    status.textContent = city.label + " chosen";
+  }
+
+  function show(found) {
+    cities = found;
+    list.textContent = "";                         // remove the old suggestions
+    found.forEach(function (city, i) {
+      var item = document.createElement("li");
+      item.id = listId + "-" + i;
+      item.setAttribute("role", "option");
+      item.setAttribute("aria-selected", "false");
+      // textContent, never innerHTML: a city name can never become HTML/script
+      var name = document.createElement("strong");
+      name.textContent = city.name;
+      var where = document.createElement("small");
+      where.textContent = [city.region, city.country_name].filter(Boolean).join(", ");
+      item.appendChild(name);
+      item.appendChild(where);
+      // mousedown (not click): it happens BEFORE the box loses focus
+      item.addEventListener("mousedown", function (event) {
+        event.preventDefault();
+        choose(i);
+      });
+      list.appendChild(item);
+    });
+    active = -1;
+    if (found.length) {
+      list.hidden = false;
+      input.setAttribute("aria-expanded", "true");
+      status.textContent = found.length + " cities suggested, use the arrow keys";
+    } else {
+      close();
+    }
+  }
+
+  function ask(text) {
+    if (pending) {
+      pending.abort();                             // an older, slower answer is not wanted
+    }
+    pending = new AbortController();
+    fetch("/api/cities?q=" + encodeURIComponent(text),
+          { signal: pending.signal, headers: { Accept: "application/json" } })
+      .then(function (response) { return response.ok ? response.json() : { cities: [] }; })
+      .then(function (data) {
+        // Still the same text and the box still in use? Then show the answer.
+        if (input.value.trim() === text && document.activeElement === input) {
+          show(data.cities || []);
+        }
+      })
+      .catch(function () {});                      // aborted or offline: no list, typing still works
+  }
+
+  input.addEventListener("input", function () {
+    var text = input.value.trim();
+    if (countryField && text !== chosenText) {
+      countryField.value = "";                     // typed by hand: no country any more
+    }
+    clearTimeout(timer);
+    if (text.length < 3) {
+      close();
+      return;
+    }
+    timer = setTimeout(function () { ask(text); }, 250);   // wait for a pause in typing
+  });
+
+  input.addEventListener("keydown", function (event) {
+    if (list.hidden) {
+      return;
+    }
+    if (event.key === "ArrowDown") {
+      highlight((active + 1) % cities.length);
+      event.preventDefault();
+    } else if (event.key === "ArrowUp") {
+      highlight(active <= 0 ? cities.length - 1 : active - 1);
+      event.preventDefault();
+    } else if (event.key === "Enter" && active >= 0) {
+      choose(active);                              // Enter with nothing highlighted sends the form
+      event.preventDefault();
+    } else if (event.key === "Escape") {
+      close();
+      event.preventDefault();
+    }
+  });
+
+  input.addEventListener("blur", close);
+}
+
+document.querySelectorAll("[data-city-suggest]").forEach(setupCitySuggest);
+
+
+/* 9. Put the cursor where the page was opened (#anchor in the address):
+   - #find (the trip page's "🔎 Find a place" button): in the search box;
+   - #add-W123 / #item-5 after an error: on the field that was wrong.
+   Done after "load": browsers ignore autofocus on pages opened at an
+   #anchor, and their own jump to the anchor would undo an earlier focus. */
+window.addEventListener("load", function () {
+  var target = window.location.hash ? document.getElementById(window.location.hash.slice(1)) : null;
+  if (!target) {
+    return;
+  }
+  var field = target.querySelector('[aria-invalid="true"]') ||
+              (target.id === "find" ? target.querySelector("input[name=q]") : null);
+  if (field) {
+    setTimeout(function () {
+      field.focus({ preventScroll: true });          // the page is already at the anchor
+    }, 0);
+  }
+});
+
+
+/* 10. Trip tabs on a phone: the row scrolls sideways, so bring the tab of
+   the page being shown into view (e.g. "C Venice" on Venice's page). */
+var currentTab = document.querySelector('.trip-tabs a[aria-current="page"]');
+if (currentTab) {
+  var tabs = currentTab.closest(".trip-tabs");
+  tabs.scrollLeft = currentTab.offsetLeft - (tabs.clientWidth - currentTab.offsetWidth) / 2;
 }

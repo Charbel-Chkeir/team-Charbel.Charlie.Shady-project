@@ -1,35 +1,62 @@
 {% extends "base.html" %}
 {% from "_macros.html" import kind_icon %}
-{% block title %}Ideas for {{ stop.city }}{% endblock %}
+{% from "_trip_nav.html" import trip_nav %}
+{% block title %}Suggested activities in {{ stop.city }}{% endblock %}
 {% block content %}
-<a class="hint" href="{{ url_for('trip_detail', trip_id=trip.id) }}">← {{ trip.title }}</a>
+{{ trip_nav(trip, letters, stop.position, other_trips) }}
 
 <header class="results-head">
   <div>
-    <h1><span class="num stop-letter" aria-hidden="true">{{ letter }}</span> Ideas for {{ stop.city }}</h1>
-    <p class="hint">{{ stop.start_date.strftime("%a %d %b") }}{% if stop.days > 1 %} – {{ stop.end_date.strftime("%a %d %b") }}{% endif %}
+    <h1><span class="num stop-letter" aria-hidden="true">{{ letter }}</span> Suggested activities in {{ stop.city }}</h1>
+    <p class="hint">{{ trip.title }} · {{ stop.start_date.strftime("%a %d %b") }}{% if stop.days > 1 %} – {{ stop.end_date.strftime("%a %d %b") }}{% endif %}
       · {{ stop.days }} day{{ "s" if stop.days > 1 }} · the most popular attractions first</p>
   </div>
+  <div class="trip-actions">
+    <a class="btn secondary" href="{{ url_for('trip_detail', trip_id=trip.id) }}">🗺️ Back to my plan</a>
+  </div>
 </header>
+
+<!-- "Find a place in Rome": searches by name among THIS destination's places
+     (around its saved coordinates), so it can never jump to another city.
+     id="find": the "🔎 Find a place" button of the trip page lands here. -->
+<form class="search compact place-find" id="find" method="get"
+      action="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}" role="search">
+  <label for="q">Find a place in {{ stop.city }}</label>
+  <span class="place-find-row">
+    <input id="q" type="search" name="q" value="{{ q }}" maxlength="60"
+           placeholder="e.g. museum, cathedral, park" {% if q_error %}aria-invalid="true" aria-describedby="q-error"{% endif %}>
+    <input type="hidden" name="kind" value="{{ kind }}">
+    <button type="submit">🔎 Find</button>
+  </span>
+  {% if q_error %}<span class="error" id="q-error">{{ q_error }}</span>{% endif %}
+  {% if q %}<a class="hint" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position, kind=kind) }}">✕ Clear “{{ q }}”</a>{% endif %}
+</form>
 
 <!-- Category filter: same 8 categories as the search page -->
 <nav class="chips" aria-label="Categories">
   {% for key, category in categories.items() %}
     <a class="chip {% if key == kind %}active{% endif %}" data-loading
-       href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position, kind=key) }}"
+       href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position, kind=key, q=q or None) }}"
        {% if key == kind %}aria-current="page"{% endif %}>{{ category[0] }}</a>
   {% endfor %}
 </nav>
 
 {% if problem %}
   <div class="empty"><p>{{ problem }}</p></div>
+{% elif not result.places and q %}
+  <div class="empty"><p><strong>No place in {{ stop.city }} matches “{{ q }}”</strong>
+    {%- if kind != "all" %} in {{ categories[kind][0] | lower }}{% endif %}.</p>
+    <p>Try a shorter word (“museum”, “church”), another category, or
+      <a href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position, kind=kind) }}">see all suggestions</a>.</p></div>
 {% elif not result.places %}
   <div class="empty"><p><strong>No {{ categories[kind][0] | lower }} found near {{ stop.city }}.</strong> Try another category.</p></div>
 {% else %}
+  {% if q %}<p class="hint">{{ result.total }} place{{ "s" if result.total != 1 }} in {{ stop.city }} match “{{ q }}”.</p>{% endif %}
   <div class="cards ideas">
     {% for p in result.places %}
       <article class="card idea">
-        <a class="idea-name" href="{{ url_for('place', xid=p.xid) }}">{{ kind_icon(p.kinds) }} {{ p.name }}</a>
+        <!-- ?trip=: the place page then selects this trip in "Add to a trip" -->
+        <a class="idea-name" href="{{ url_for('place', xid=p.xid, trip=trip.id) }}">{{ kind_icon(p.kinds) }} {{ p.name }}</a>
         {% if p.kinds %}<span class="pc-kinds">{{ p.kinds[:2] | join(' · ') }}</span>{% endif %}
         <span class="pc-dist">{{ p.dist_km }} km from the centre</span>
 
@@ -37,25 +64,29 @@
           <p class="idea-added">✓ In your plan</p>
         {% else %}
           <!-- Same route as "Add to trip" on a place page: the server checks
-               the trip is mine and the day is inside the trip -->
-          <form method="post" action="{{ url_for('trip_item_add') }}" class="idea-add">
+               the trip is mine and the day is one of this city's days.
+               id = #anchor: after an error the page scrolls back to this form -->
+          {% set err = form_error if form_error and form_error.key == "add-" ~ p.xid else none %}
+          <form method="post" action="{{ url_for('trip_item_add') }}" class="idea-add" id="add-{{ p.xid }}">
+            {% if err %}<p class="form-error" role="alert">{{ err.message }}</p>{% endif %}
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="trip_id" value="{{ trip.id }}">
             <input type="hidden" name="place_xid" value="{{ p.xid }}">
             <input type="hidden" name="place_name" value="{{ p.name }}">
             <input type="hidden" name="place_lat" value="{{ p.lat }}">
             <input type="hidden" name="place_lon" value="{{ p.lon }}">
+            <input type="hidden" name="stop" value="{{ stop.position }}">
             <input type="hidden" name="next" value="{{ request.full_path }}">
             <label class="visually-hidden" for="day-{{ p.xid }}">Day</label>
-            <select id="day-{{ p.xid }}" name="visit_date">
-              {% for d in stop_days %}
-                <option value="{{ d.isoformat() }}">Day {{ (d - trip.start_date).days + 1 }} · {{ d.strftime("%a %d") }}</option>
+            <select id="day-{{ p.xid }}" name="visit_date" {% if err %}autofocus aria-invalid="true"{% endif %}>
+              {% for d, label in stop_days %}
+                <option value="{{ d.isoformat() }}" {% if err and err.visit_date == d.isoformat() %}selected{% endif %}>{{ label }}</option>
               {% endfor %}
-              <option value="">No day yet</option>
+              <option value="" {% if err and not err.visit_date %}selected{% endif %}>No day yet</option>
             </select>
             <label class="visually-hidden" for="time-{{ p.xid }}">Time</label>
-            <input id="time-{{ p.xid }}" type="time" name="visit_time">
-            <button type="submit" class="btn">Add</button>
+            <input id="time-{{ p.xid }}" type="time" name="visit_time" value="{{ err.visit_time if err else '' }}">
+            <button type="submit" class="btn">＋ Add to my plan</button>
           </form>
         {% endif %}
       </article>
@@ -64,9 +95,9 @@
 
   {% if result.pages > 1 %}
   <nav class="pager" aria-label="Pages">
-    {% if result.page > 1 %}<a data-loading href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position, kind=kind, page=result.page - 1) }}">← Previous</a>{% endif %}
+    {% if result.page > 1 %}<a data-loading href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position, kind=kind, q=q or None, page=result.page - 1) }}">← Previous</a>{% endif %}
     <span class="current" aria-current="page">{{ result.page }} / {{ result.pages }}</span>
-    {% if result.page < result.pages %}<a data-loading href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position, kind=kind, page=result.page + 1) }}">Next →</a>{% endif %}
+    {% if result.page < result.pages %}<a data-loading href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position, kind=kind, q=q or None, page=result.page + 1) }}">Next →</a>{% endif %}
   </nav>
   {% endif %}
 {% endif %}
