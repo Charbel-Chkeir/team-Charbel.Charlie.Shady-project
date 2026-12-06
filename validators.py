@@ -6,7 +6,7 @@ means the input is valid. The browser's own checks (type="email", required...)
 can be bypassed with curl / Thunder Client, so the SERVER always re-checks.
 """
 import re
-from datetime import date
+from datetime import date, datetime
 
 # something@domain.tld  (simple on purpose: the real test is the user logging in)
 EMAIL = re.compile(r"^[\w.+-]+@[\w-]+\.[\w.-]+$")
@@ -176,45 +176,97 @@ def parse_date(text):
     return d if 2000 <= d.year <= 2100 else None
 
 
+TRIP_MAX_STOPS = 10
+
+
+def _clean_city(text):
+    """Return (city, error) using the same rule as the search box."""
+    city = " ".join((text or "").split())
+    if city == "":
+        return city, "Enter a city."
+    if not CITY_MIN <= len(city) <= CITY_MAX:
+        return city, f"City must be {CITY_MIN} to {CITY_MAX} characters."
+    if not all(ch.isalpha() or ch in CITY_CHARS for ch in city):
+        return city, "City can only contain letters, spaces and - ' . ,"
+    return city, None
+
+
 def validate_trip(form):
-    """New/edit trip form: title, destination, start_date, end_date."""
+    """New/edit trip form: a title + one row per destination (stop).
+
+    The form sends the rows as repeated fields, read with getlist():
+        stop_city=Rome      stop_start=2027-03-01  stop_end=2027-03-03
+        stop_city=Florence  stop_start=2027-03-03  stop_end=2027-03-06
+    Completely empty rows are ignored. Errors about one row are stored under
+    "stop-<row number>" so the template shows them next to that row.
+    """
     errors = {}
     title = " ".join(form.get("title", "").split())
-    destination = " ".join(form.get("destination", "").split())
-    start = parse_date(form.get("start_date"))
-    end = parse_date(form.get("end_date"))
-
     if title == "":
         errors["title"] = "Give your trip a title."
     elif len(title) > TRIP_TITLE_MAX:
         errors["title"] = f"Title must be at most {TRIP_TITLE_MAX} characters."
 
-    # Same rule as the city search box (the destination is looked up as a city)
-    if destination == "":
-        errors["destination"] = "Enter the destination city."
-    elif not CITY_MIN <= len(destination) <= CITY_MAX:
-        errors["destination"] = f"Destination must be {CITY_MIN} to {CITY_MAX} characters."
-    elif not all(ch.isalpha() or ch in CITY_CHARS for ch in destination):
-        errors["destination"] = "Destination can only contain letters, spaces and - ' . ,"
+    cities = form.getlist("stop_city")
+    starts = form.getlist("stop_start")
+    ends = form.getlist("stop_end")
+    rows = max(len(cities), len(starts), len(ends))
 
-    if start is None:
-        errors["start_date"] = "Choose a valid start date."
-    if end is None:
-        errors["end_date"] = "Choose a valid end date."
-    if start and end:
-        if end < start:
-            errors["end_date"] = "The end date cannot be before the start date."
-        elif (end - start).days + 1 > TRIP_MAX_DAYS:
-            errors["end_date"] = f"A trip can last at most {TRIP_MAX_DAYS} days."
+    stops = []
+    for row in range(rows):
+        city_text = cities[row] if row < len(cities) else ""
+        start_text = starts[row] if row < len(starts) else ""
+        end_text = ends[row] if row < len(ends) else ""
+        if not (city_text.strip() or start_text.strip() or end_text.strip()):
+            continue                                   # empty row: ignore
 
-    return errors, {"title": title, "destination": destination,
-                    "start_date": start, "end_date": end}
+        city, problem = _clean_city(city_text)
+        start, end = parse_date(start_text), parse_date(end_text)
+        if problem is None and start is None:
+            problem = "Choose a valid arrival date."
+        if problem is None and end is None:
+            problem = "Choose a valid departure date."
+        if problem is None and end < start:
+            problem = "Departure cannot be before arrival."
+        # Travel order: arrive on or after the day you leave the previous city
+        # (the same day is allowed: a travel day).
+        if problem is None and stops and stops[-1]["end_date"] and start < stops[-1]["end_date"]:
+            prev = stops[-1]
+            problem = (f"Arrive on or after {prev['end_date']:%d %b} "
+                       f"(the day you leave {prev['city']}).")
+        if problem:
+            errors[f"stop-{row}"] = problem
+        stops.append({"row": row, "city": city, "start_date": start, "end_date": end})
+
+    if not stops:
+        errors["stops"] = "Add at least one destination."
+    elif len(stops) > TRIP_MAX_STOPS:
+        errors["stops"] = f"A trip can have at most {TRIP_MAX_STOPS} destinations."
+
+    trip_start = trip_end = None
+    if stops and not any(k.startswith("stop") for k in errors):
+        trip_start, trip_end = stops[0]["start_date"], stops[-1]["end_date"]
+        if (trip_end - trip_start).days + 1 > TRIP_MAX_DAYS:
+            errors["stops"] = f"A trip can last at most {TRIP_MAX_DAYS} days in total."
+
+    return errors, {"title": title, "stops": stops,
+                    "start_date": trip_start, "end_date": trip_end}
 
 
 def validate_item_details(form, trip):
-    """Visit date (optional, must be inside the trip) and notes (optional)."""
+    """Visit date (optional, must be inside the trip), visit time (optional,
+    needs a date) and notes (optional)."""
     errors = {}
     visit_text = form.get("visit_date", "").strip()
+    time_text = form.get("visit_time", "").strip()
+    visit_time = None
+    if time_text:
+        try:                                  # <input type="time"> sends "09:30"
+            visit_time = datetime.strptime(time_text, "%H:%M").time()
+        except ValueError:
+            errors["visit_time"] = "Invalid time (use hh:mm)."
+        if visit_time and not visit_text:
+            errors["visit_time"] = "Choose a day for this time."
     notes = form.get("notes", "").strip()
     visit = None
 
@@ -228,7 +280,7 @@ def validate_item_details(form, trip):
     if len(notes) > NOTES_MAX:
         errors["notes"] = f"Notes must be at most {NOTES_MAX} characters."
 
-    return errors, {"visit_date": visit, "notes": notes or None}
+    return errors, {"visit_date": visit, "visit_time": visit_time, "notes": notes or None}
 
 
 def validate_trip_item(form, trip):
@@ -242,3 +294,48 @@ def validate_trip_item(form, trip):
     place.pop("place_image", None)               # trip items do not store images
     place.update(details)
     return errors, place
+
+
+# ---------- reviews (1-5 stars, comment, visit date, display name) ----------
+COMMENT_MAX = 1000
+DISPLAY_NAME_MAX = 40
+
+
+def validate_review(form):
+    """Review form. Photos are checked separately (photos.py)."""
+    errors = {}
+    rating_text = form.get("rating", "").strip()
+    comment = form.get("comment", "").strip()
+    visited_text = form.get("visited_on", "").strip()
+    name = " ".join(form.get("display_name", "").split())
+
+    rating = None
+    if rating_text not in {"1", "2", "3", "4", "5"}:
+        errors["rating"] = "Choose a rating from 1 to 5 stars."
+    else:
+        rating = int(rating_text)
+
+    if len(comment) > COMMENT_MAX:
+        errors["comment"] = f"Your review must be at most {COMMENT_MAX} characters."
+
+    visited_on = None
+    if visited_text:
+        visited_on = parse_date(visited_text)
+        if visited_on is None:
+            errors["visited_on"] = "Invalid visit date."
+        elif visited_on > date.today():
+            errors["visited_on"] = "The visit date cannot be in the future."
+
+    if name and (len(name) > DISPLAY_NAME_MAX
+                 or not all(ch.isalnum() or ch in " -'." for ch in name)):
+        errors["display_name"] = (f"Name: at most {DISPLAY_NAME_MAX} letters, numbers, "
+                                  "spaces and - ' .")
+
+    return errors, {"rating": rating, "comment": comment or None,
+                    "visited_on": visited_on, "display_name": name or None}
+
+
+def city_key(city, country):
+    """The key of a city review: "rome|IT" (same city name in two countries
+    stays two different cities)."""
+    return f"{city.strip().lower()}|{(country or '').strip().upper()}"

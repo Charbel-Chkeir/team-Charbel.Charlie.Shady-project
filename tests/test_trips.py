@@ -27,6 +27,14 @@ START = date.today() + timedelta(days=10)
 END = START + timedelta(days=3)                      # a 4-day trip
 
 
+def trip_form(title, stops):
+    """The trip form as the browser sends it: repeated stop_* fields."""
+    return {"title": title,
+            "stop_city": [city for city, _, _ in stops],
+            "stop_start": [start for _, start, _ in stops],
+            "stop_end": [end for _, _, end in stops]}
+
+
 class Browser:
     """A logged-in test user (its own cookies = its own session)."""
 
@@ -47,11 +55,14 @@ class Browser:
     def get(self, url):
         return self.client.get(url)
 
-    def new_trip(self, **changes):
-        data = {"title": "Beirut weekend", "destination": "Beirut",
-                "start_date": START.isoformat(), "end_date": END.isoformat()}
-        data.update(changes)
-        return self.post("/trips/new", data)
+    def new_trip(self, stops=None, title="Beirut weekend", **one_stop):
+        """One destination by default (destination / start_date / end_date can be
+        changed), or several: stops=[(city, "YYYY-MM-DD", "YYYY-MM-DD"), ...]."""
+        if stops is None:
+            stops = [(one_stop.get("destination", "Beirut"),
+                      one_stop.get("start_date", START.isoformat()),
+                      one_stop.get("end_date", END.isoformat()))]
+        return self.post("/trips/new", trip_form(title, stops))
 
     def last_trip(self):
         with app.app_context():
@@ -104,10 +115,10 @@ class TripTests(unittest.TestCase):
 
     def test_create_trip_validation(self):
         cases = [({"title": ""}, "Give your trip a title"),
-                 ({"destination": "R0me"}, "can only contain letters"),
-                 ({"end_date": (START - timedelta(days=1)).isoformat()}, "cannot be before"),
+                 ({"destination": "R0me"}, "City can only contain letters"),
+                 ({"end_date": (START - timedelta(days=1)).isoformat()}, "Departure cannot be before arrival"),
                  ({"end_date": (START + timedelta(days=90)).isoformat()}, "at most 60 days"),
-                 ({"start_date": "2027-02-30"}, "valid start date"),
+                 ({"start_date": "2027-02-30"}, "valid arrival date"),
                  ({"destination": "Atlantisxyz"}, "could not find a city")]
         for change, message in cases:
             r = self.alice.new_trip(**change)
@@ -135,8 +146,7 @@ class TripTests(unittest.TestCase):
         self.assertEqual(bob.get(f"/trips/{trip_id}").status_code, 403)
         self.assertEqual(bob.get(f"/trips/{trip_id}/edit").status_code, 403)
         attacks = [
-            (f"/trips/{trip_id}/edit", {"title": "hacked", "destination": "Beirut",
-                                        "start_date": START.isoformat(), "end_date": END.isoformat()}),
+            (f"/trips/{trip_id}/edit", trip_form("hacked", [("Beirut", START.isoformat(), END.isoformat())])),
             (f"/trips/{trip_id}/delete", {}),
             (f"/trips/{trip_id}/items/{item_id}/update", {"notes": "hacked"}),
             (f"/trips/{trip_id}/items/{item_id}/move", {"direction": "up"}),
@@ -225,9 +235,8 @@ class TripTests(unittest.TestCase):
         self.alice.new_trip()
         trip_id = self.alice.last_trip()
         self.alice.add_place(trip_id, visit_date=END.isoformat())          # last day
-        r = self.alice.post(f"/trips/{trip_id}/edit", {
-            "title": "Shorter", "destination": "Beirut",
-            "start_date": START.isoformat(), "end_date": START.isoformat()})
+        r = self.alice.post(f"/trips/{trip_id}/edit",
+                            trip_form("Shorter", [("Beirut", START.isoformat(), START.isoformat())]))
         self.assertEqual(r.status_code, 302)
         self.assertEqual(items_of(trip_id)[0][1], None)                   # now unscheduled
         with app.app_context():

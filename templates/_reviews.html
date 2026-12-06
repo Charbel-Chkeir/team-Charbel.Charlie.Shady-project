@@ -1,0 +1,122 @@
+{#
+  Reviews (1-5 stars, comment, photos) -- shared by the place page and the
+  city reviews page:
+      {% from "_reviews.html" import stars, review_summary, review_section %}
+#}
+
+{# ★★★★☆ with a text version for screen readers #}
+{% macro stars(rating) -%}
+<span class="stars" role="img" aria-label="{{ rating }} out of 5 stars">
+  {%- for n in range(1, 6) %}<span class="{{ 'on' if n <= rating else 'off' }}">★</span>{% endfor -%}
+</span>
+{%- endmacro %}
+
+{% macro review_summary(summary) %}
+{% set average, count = summary %}
+{% if count %}
+  <span class="rating-summary">{{ stars(average | round | int) }}
+    <strong>{{ average }}</strong> · {{ count }} review{{ "s" if count != 1 }}</span>
+{% else %}
+  <span class="rating-summary hint">No reviews yet</span>
+{% endif %}
+{% endmacro %}
+
+{# One review: stars, author, dates, text, photos; Delete for my own #}
+{% macro review_item(r, is_mine) %}
+<li class="review{% if is_mine %} mine{% endif %}">
+  <div class="review-head">
+    {{ stars(r.rating) }}
+    <strong class="review-author">{{ r.user.public_name }}</strong>
+    {% if is_mine %}<span class="badge">Your review</span>{% endif %}
+    <span class="hint review-date">
+      {% if r.visited_on %}visited {{ r.visited_on.strftime("%b %Y") }} · {% endif %}{{ r.updated_at.strftime("%d %b %Y") }}
+    </span>
+  </div>
+  {% if r.comment %}<p class="review-text" dir="auto">{{ r.comment }}</p>{% endif %}
+  {% if r.photos %}
+    <ul class="review-photos">
+      {% for p in r.photos %}
+        <li><a href="{{ url_for('photo', photo_id=p.id) }}" target="_blank" rel="noopener noreferrer">
+          <img src="{{ url_for('photo_thumb', photo_id=p.id) }}" alt="Photo by {{ r.user.public_name }}" loading="lazy">
+        </a></li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+  {% if is_mine %}
+    <form method="post" action="{{ url_for('review_delete', review_id=r.id) }}" data-confirm="Delete your review and its photos?">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <button class="link-danger">Delete my review</button>
+    </form>
+  {% endif %}
+</li>
+{% endmacro %}
+
+{# The whole section: summary, my form, every review #}
+{% macro review_section(title, reviews, mine, summary, action) %}
+<section class="reviews" id="reviews">
+  <div class="reviews-head">
+    <h2>{{ title }}</h2>
+    {{ review_summary(summary) }}
+  </div>
+
+  {% if current_user %}
+    <details class="review-form-box" {% if not mine %}open{% endif %}>
+      <summary>{{ "Edit your review" if mine else "Write a review" }}</summary>
+      <!-- multipart/form-data: needed to send files -->
+      <form method="post" action="{{ action }}" enctype="multipart/form-data" class="review-form">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+        <fieldset class="star-input">
+          <legend>Your rating</legend>
+          <!-- 5 to 1 in the HTML, shown 1 to 5 (CSS row-reverse): the stars to
+               the left of the chosen one light up with the "~" selector -->
+          <div class="stars-pick">
+            {% for n in [5, 4, 3, 2, 1] %}
+              <input type="radio" id="rating-{{ n }}" name="rating" value="{{ n }}" class="visually-hidden"
+                     {% if mine and mine.rating == n %}checked{% endif %} required>
+              <label for="rating-{{ n }}" title="{{ n }} star{{ 's' if n > 1 }}">★<span class="visually-hidden">{{ n }} star{{ "s" if n > 1 }}</span></label>
+            {% endfor %}
+          </div>
+        </fieldset>
+
+        <label>Your review <small>(optional, up to 1000 characters)</small>
+          <textarea name="comment" rows="4" maxlength="1000" placeholder="What did you like? Any tips for other travellers?">{{ mine.comment or '' if mine else '' }}</textarea>
+        </label>
+        <div class="date-row">
+          <label>When did you go? <small>(optional)</small>
+            <input type="date" name="visited_on" value="{{ mine.visited_on.isoformat() if mine and mine.visited_on else '' }}">
+          </label>
+          <label>Name shown with your review
+            <input type="text" name="display_name" maxlength="40" value="{{ current_user.display_name or '' }}" placeholder="A WanderWise traveller">
+          </label>
+        </div>
+
+        {% if mine and mine.photos %}
+          <fieldset class="current-photos">
+            <legend>Your photos (tick to remove)</legend>
+            {% for p in mine.photos %}
+              <label class="photo-pick"><input type="checkbox" name="remove_photo" value="{{ p.id }}">
+                <img src="{{ url_for('photo_thumb', photo_id=p.id) }}" alt="Your photo {{ loop.index }}"></label>
+            {% endfor %}
+          </fieldset>
+        {% endif %}
+        <label>Add photos <small>(up to 4 in total, 5 MB each; location data is removed)</small>
+          <input type="file" name="photos" multiple accept="image/jpeg,image/png,image/webp,image/gif">
+        </label>
+
+        <button type="submit">{{ "Save changes" if mine else "Post review" }}</button>
+      </form>
+    </details>
+  {% else %}
+    <p><a href="{{ url_for('login', next=request.path) }}">Log in</a> to write a review and share your photos.</p>
+  {% endif %}
+
+  {% if reviews %}
+    <ul class="review-list">
+      {% for r in reviews %}{{ review_item(r, mine and r.id == mine.id) }}{% endfor %}
+    </ul>
+  {% else %}
+    <p class="hint">Be the first to share your experience.</p>
+  {% endif %}
+</section>
+{% endmacro %}

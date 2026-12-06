@@ -89,7 +89,7 @@ button:disabled { opacity: .7; cursor: progress; }
 .btn.remove { background: var(--err); }
 .btn.save:hover, .btn.remove:hover { filter: brightness(.92); }
 
-input[type=text], input[type=email], input[type=password], input[type=date], select, textarea {
+input[type=text], input[type=email], input[type=password], input[type=date], input[type=time], select, textarea {
   padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 10px; font: inherit;
   font-weight: 400; background: #fff; color: var(--text); width: 100%;
 }
@@ -251,6 +251,8 @@ a.card:hover, .card:hover { border-color: var(--blue); box-shadow: var(--shadow)
 .stop:target { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255, 138, 101, .25); }
 .stop-main { flex: 1 1 240px; }
 .stop-main .num { margin-right: .45rem; }
+.stop-time { display: inline-block; font-variant-numeric: tabular-nums; font-weight: 700; color: var(--blue);
+             background: #eaf1fb; border-radius: 6px; padding: .05rem .4rem; margin-right: .35rem; font-size: .88rem; }
 .stop-name { font-weight: 600; color: var(--text); text-decoration: none; }
 .stop-name:hover { color: var(--blue); text-decoration: underline; }
 .stop-notes { margin: .35rem 0 0 2.1rem; color: #475569; font-size: .92rem; white-space: pre-line; }
@@ -267,6 +269,88 @@ a.card:hover, .card:hover { border-color: var(--blue); box-shadow: var(--shadow)
 .stop-edit input { width: auto; }
 .stop-edit textarea { min-width: 260px; }
 
+/* Multi-destination trips: form rows and the route on the trip page */
+.stops { border: 1px solid var(--line); border-radius: var(--radius); padding: .6rem 1rem 1rem; margin: 1rem 0 0; }
+.stops legend { font-weight: 700; color: var(--navy); padding: 0 .3rem; }
+.stops .hint { margin: 0 0 .5rem; font-size: .88rem; }
+.stop-list { list-style: none; padding: 0; margin: 0 0 .6rem; }
+/* Named grid areas: one line on a computer, two lines on a phone (section 13) */
+.stop-row { display: grid; grid-template-columns: auto minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+            grid-template-areas: "num city start end del" ". err err err err";
+            gap: .3rem .6rem; align-items: end; padding: .6rem 0; border-bottom: 1px dashed var(--line); }
+.stop-row .stop-letter { grid-area: num; }
+.stop-row label:nth-of-type(1) { grid-area: city; }
+.stop-row label:nth-of-type(2) { grid-area: start; }
+.stop-row label:nth-of-type(3) { grid-area: end; }
+.stop-row .icon-btn { grid-area: del; }
+.stop-row .error { grid-area: err; }
+.stop-row label { display: flex; flex-direction: column; gap: .2rem; font-weight: 600; font-size: .85rem; margin: 0; }
+.stop-row .stop-letter { margin-bottom: .55rem; background: var(--accent); color: var(--navy); }
+.stop-row .icon-btn { margin-bottom: .2rem; }
+.stop-row .error { margin: 0; }
+.stop-row.has-error { background: #fdf2f1; border-radius: 8px; padding-left: .4rem; }   /* the whole row, not one box */
+.stop-row.has-error .stop-letter { background: var(--err); color: #fff; }
+.trip-form { max-width: 720px; }
+
+.route { list-style: none; padding: 0; margin: 1rem 0; display: flex; flex-wrap: wrap; gap: .6rem; }
+.route-stop { display: grid; grid-template-columns: auto 1fr; gap: 0 .6rem; align-items: center; min-width: 190px;
+              padding: .6rem .8rem; border: 1px solid var(--line); border-radius: var(--radius); background: #fff; }
+.route-stop .stop-letter { grid-row: span 3; background: var(--accent); color: var(--navy); }
+.route-city { font-weight: 700; color: var(--navy); }
+.route-city small { color: var(--muted); font-weight: 600; }
+.route-dates { font-size: .85rem; color: #475569; }
+.route-find { font-size: .85rem; text-decoration: none; font-weight: 600; }
+.route-stop + .route-stop { position: relative; }
+.route-links { display: flex; gap: .8rem; }
+.ideas { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+.idea { padding: .9rem; gap: .3rem; background: #fff; }
+.idea-name { font-weight: 700; color: var(--navy); text-decoration: none; }
+.idea-name:hover { color: var(--blue); text-decoration: underline; }
+.idea-add { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: auto; padding-top: .5rem; }
+.idea-add select { flex: 1 1 120px; width: auto; padding: .4rem .5rem; }
+.idea-add input[type=time] { flex: 0 1 110px; width: auto; padding: .4rem .5rem; }
+.idea-add .btn { padding: .4rem .9rem; }
+.idea-added { margin: auto 0 0; padding-top: .5rem; color: var(--green); font-weight: 700; }
+h1 .stop-letter { vertical-align: middle; background: var(--accent); color: var(--navy); }
+.weather-city { margin: 0; font-size: .95rem; min-width: 110px; }
+.day-city { color: var(--blue); font-weight: 600; }
+
+/* Reviews: stars, summary, form, list, photos */
+.stars { color: #f5a623; letter-spacing: 1px; white-space: nowrap; }
+.stars .off { color: #d5dce6; }
+.rating-summary { display: inline-flex; align-items: center; gap: .35rem; }
+.rating-link { text-decoration: none; color: inherit; }
+.city-rating { margin: .2rem 0 .4rem; }
+.reviews { margin-top: 2rem; border-top: 2px solid var(--line); padding-top: .5rem; }
+.reviews-head { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+.review-form-box { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius);
+                   padding: .7rem 1rem; margin: .8rem 0 1rem; }
+.review-form-box summary { cursor: pointer; font-weight: 700; color: var(--blue); }
+.review-form { display: flex; flex-direction: column; gap: .7rem; margin-top: .7rem; max-width: 640px; }
+.review-form label { display: flex; flex-direction: column; gap: .25rem; font-weight: 600; font-size: .9rem; }
+.review-form small { font-weight: 400; color: var(--muted); }
+.review-form button[type=submit] { align-self: flex-start; }
+.star-input, .current-photos { border: 0; padding: 0; margin: 0; }
+.star-input legend, .current-photos legend { font-weight: 600; font-size: .9rem; margin-bottom: .2rem; }
+/* 5..1 in the HTML, shown 1..5: hovering or choosing a star lights it and the ones before it */
+.stars-pick { display: inline-flex; flex-direction: row-reverse; }
+.stars-pick label { font-size: 2rem; line-height: 1; color: #d5dce6; cursor: pointer; padding: 0 .1rem; }
+.stars-pick input:checked ~ label, .stars-pick label:hover, .stars-pick label:hover ~ label { color: #f5a623; }
+.stars-pick input:focus-visible + label { outline: 3px solid var(--accent); border-radius: 4px; }
+.photo-pick { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: .3rem; margin-right: .8rem; }
+.photo-pick img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
+.review-list { list-style: none; padding: 0; margin: 0; }
+.review { border-bottom: 1px solid var(--line); padding: .9rem 0; }
+.review.mine { background: #fffaf0; border-radius: 10px; padding: .9rem; }
+.review-head { display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
+.review-text { margin: .45rem 0; white-space: pre-line; line-height: 1.6; }
+.review-photos { list-style: none; padding: 0; margin: .5rem 0 0; display: flex; gap: .5rem; flex-wrap: wrap; }
+.review-photos img { width: 120px; height: 120px; object-fit: cover; border-radius: 10px; display: block; }
+.review-photos a:hover img { outline: 3px solid var(--blue); }
+.link-danger { background: none; border: 0; padding: 0; color: var(--err); font: inherit; font-size: .85rem;
+               cursor: pointer; text-decoration: underline; margin-top: .4rem; }
+.review-link { font-size: .82rem; margin-left: .5rem; text-decoration: none; font-weight: 600; color: #b7791f; }
+
 /* ---------- 11. Maps (Leaflet, static/js/map.js) ---------- */
 .map { height: 320px; border-radius: var(--radius); border: 1px solid var(--line); background: #eef2f7; z-index: 0; }
 .map.tall { height: 460px; }
@@ -278,6 +362,8 @@ a.card:hover, .card:hover { border-color: var(--blue); box-shadow: var(--shadow)
                 transform: rotate(-45deg); background: var(--navy); border: 2px solid #fff;
                 box-shadow: 0 2px 6px rgba(0, 0, 0, .35); color: #fff; font: 700 .8rem system-ui, sans-serif; }
 .map-pin b { transform: rotate(45deg); }              /* number stays upright */
+/* trip destinations (A, B, C ...): bigger, in the accent colour */
+.map-pin-stop span { background: var(--accent); color: var(--navy); }   /* same size: Leaflet anchors all pins at 30 px */
 .leaflet-popup-content a { font-weight: 600; }
 
 /* ---------- 12. States: loading, empty, errors ---------- */
@@ -323,4 +409,6 @@ a.card:hover, .card:hover { border-color: var(--blue); box-shadow: var(--shadow)
   .weather-table th, .weather-table td { padding: .4rem .25rem; }
   .stop-notes, .stop-edit { margin-left: 0; }
   .stop-edit textarea { min-width: 0; width: 100%; }
+  .stop-row { grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr) auto;
+              grid-template-areas: "num city city del" "start start end end" "err err err err"; }
 }

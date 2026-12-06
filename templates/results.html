@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% from "_macros.html" import weather_days, kind_icon, map_box, leaflet_head, leaflet_scripts %}
+{% from "_reviews.html" import review_summary %}
 {% block title %}Things to do in {{ city.name }}{% endblock %}
 {% block head %}{{ leaflet_head() }}{% endblock %}
 {% block content %}
 <header class="results-head">
   <div>
     <h1>Things to do in {{ city.name }}{% if city.country %} <small>{{ city.country }}</small>{% endif %}</h1>
+    <p class="city-rating">{{ review_summary(city_summary) }} ·
+      <a href="{{ url_for('city_reviews', city=city.name) }}">Traveller reviews of {{ city.name }}</a></p>
     <!-- Compact search: change city without going back to the home page -->
     <form class="search compact" action="{{ url_for('search') }}" method="get" data-loading="Searching…">
       <label class="visually-hidden" for="city">City</label>

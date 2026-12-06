@@ -13,7 +13,8 @@ from datetime import date, timedelta
 from functools import wraps
 
 from flask import (Flask, render_template, request, redirect, url_for,
-                   session, flash, abort, g)
+                   session, flash, abort, g, Response)
+from sqlalchemy import func
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask_wtf.csrf import CSRFProtect, CSRFError
@@ -21,11 +22,14 @@ from sqlalchemy.exc import IntegrityError
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash, check_password_hash
 
-from models import db, User, Favorite, Trip, TripItem
+from models import db, User, Favorite, Trip, TripStop, TripItem, Review, ReviewPhoto
+import photos
+from migrations import add_missing_columns, add_stops_to_old_trips
 import api_client
 from validators import (validate_signup, validate_login, validate_place,
                         validate_search, validate_coords, is_valid_xid,
-                        validate_trip, validate_trip_item, validate_item_details)
+                        validate_trip, validate_trip_item, validate_item_details,
+                        validate_review, city_key)
 
 app = Flask(__name__)
 
@@ -48,6 +52,7 @@ app.config.update(
     SESSION_COOKIE_SAMESITE="Lax",         # not sent on cross-site POSTs
     SESSION_COOKIE_SECURE=ON_RENDER,       # HTTPS only when live (local is HTTP)
     PERMANENT_SESSION_LIFETIME=timedelta(hours=2),  # auto-logout after 2h idle
+    MAX_CONTENT_LENGTH=25 * 1024 * 1024,   # whole request (4 photos x 5 MB + form) -> else 413
 )
 
 
@@ -67,7 +72,9 @@ app.config["SQLALCHEMY_DATABASE_URI"] = database_uri()
 app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
 db.init_app(app)
 with app.app_context():
-    db.create_all()
+    db.create_all()             # also creates NEW tables (trip_stop ...) on Render
+    add_missing_columns()       # new columns in OLD tables (trip_item.visit_time)
+    add_stops_to_old_trips()    # one-time: old single-destination trips -> one stop
 
 # CSRF protection: every POST must carry a valid csrf_token (see templates).
 csrf = CSRFProtect(app)
@@ -137,10 +144,13 @@ def load_current_user():
 def inject_globals():
     """Variables every template can use: the logged-in user, the ids of their
     favorite places, and the category list (for search forms and filters)."""
+    # g.get(): an error raised BEFORE load_current_user() ran (for example a
+    # 413 "upload too large") still renders its error page instead of crashing.
+    user = g.get("user")
     favorite_ids = set()
-    if g.user:
-        favorite_ids = {f.place_xid for f in g.user.favorites}
-    return {"current_user": g.user, "favorite_ids": favorite_ids,
+    if user:
+        favorite_ids = {f.place_xid for f in user.favorites}
+    return {"current_user": user, "favorite_ids": favorite_ids,
             "categories": api_client.CATEGORIES}
 
 
@@ -196,9 +206,10 @@ def handle_csrf_error(e):
 # ===================================================================
 # CONTENT  (search, place details, weather -- data from api_client.py)
 # ===================================================================
-def map_marker(lat, lon, label, title, url=None):
-    """One marker for static/js/map.js (sent to the page as JSON)."""
-    return {"lat": lat, "lon": lon, "label": label, "title": title, "url": url}
+def map_marker(lat, lon, label, title, url=None, kind="place"):
+    """One marker for static/js/map.js (sent to the page as JSON).
+    kind "stop" = a trip destination (drawn as a different pin)."""
+    return {"lat": lat, "lon": lon, "label": label, "title": title, "url": url, "kind": kind}
 
 
 def api_error_page(error):
@@ -241,7 +252,8 @@ def search():
     markers = [map_marker(p["lat"], p["lon"], str(n), p["name"], url_for("place", xid=p["xid"]))
                for n, p in enumerate(result["places"], start=1)]
     return render_template("results.html", city=city, form=form, result=result,
-                           forecast=forecast, map_data={"markers": markers})
+                           forecast=forecast, map_data={"markers": markers},
+                           city_summary=review_summary("city", city_key(city["name"], city["country"])))
 
 
 @app.route("/place/<xid>")
@@ -257,7 +269,9 @@ def place(xid):
         abort(404)
     my_trips = my_trips_for_select() if g.user else []
     map_data = {"markers": [map_marker(data["lat"], data["lon"], "★", data["name"])], "zoom": 16}
-    return render_template("place.html", place=data, my_trips=my_trips, map_data=map_data)
+    reviews, mine = reviews_for("place", xid)
+    return render_template("place.html", place=data, my_trips=my_trips, map_data=map_data,
+                           reviews=reviews, mine=mine, summary=review_summary("place", xid))
 
 
 @app.route("/weather")
@@ -276,6 +290,140 @@ def weather():
     return render_template("weather.html", forecast=forecast, label=label)
 
 
+# ===================================================================
+# REVIEWS  (1-5 stars + comment + photos, for a place or a city)
+# ===================================================================
+def review_summary(target, key):
+    """(average rating, number of reviews) of a place or a city."""
+    average, count = (db.session.query(func.avg(Review.rating), func.count(Review.id))
+                      .filter_by(target=target, target_key=key).one())
+    return (round(float(average), 1) if average else None), count
+
+
+def reviews_for(target, key):
+    """All reviews of a place / city, newest first, mine first if I wrote one."""
+    reviews = (Review.query.filter_by(target=target, target_key=key)
+               .order_by(Review.updated_at.desc()).all())
+    mine = next((r for r in reviews if g.user and r.user_id == g.user.id), None)
+    if mine:
+        reviews.remove(mine)
+        reviews.insert(0, mine)
+    return reviews, mine
+
+
+def save_review(target, key, name, back):
+    """Create or update the logged-in user's review from request.form/files.
+    Returns a redirect: back to the page, with a message."""
+    errors, data = validate_review(request.form)
+    review = Review.query.filter_by(user_id=g.user.id, target=target, target_key=key).first()
+
+    # Photos: remove the ticked ones (only from MY review), then add the new ones
+    remove_ids = {int(x) for x in request.form.getlist("remove_photo") if x.isdecimal()}
+    kept = [p for p in (review.photos if review else []) if p.id not in remove_ids]
+    uploads = [f for f in request.files.getlist("photos") if f and f.filename]
+    if len(kept) + len(uploads) > photos.MAX_PHOTOS:
+        errors["photos"] = f"At most {photos.MAX_PHOTOS} photos per review."
+    new_photos = []
+    if not errors:
+        for upload in uploads:
+            try:
+                new_photos.append(photos.process_photo(upload))
+            except photos.PhotoError as e:
+                errors["photos"] = str(e)
+                break
+    if errors:
+        flash("Review not saved: " + " ".join(errors.values()))
+        return redirect(back)
+
+    if review is None:
+        review = Review(user_id=g.user.id, target=target, target_key=key)
+        db.session.add(review)
+    review.target_name = name
+    review.rating, review.comment, review.visited_on = data["rating"], data["comment"], data["visited_on"]
+    review.photos = kept + [ReviewPhoto(data=full, thumb=thumb, width=w, height=h)
+                            for full, thumb, w, h in new_photos]
+    if data["display_name"]:
+        g.user.display_name = data["display_name"]
+    try:
+        db.session.commit()
+    except IntegrityError:                    # double submit: the review already exists
+        db.session.rollback()
+        flash("Your review was already saved. Edit it below.")
+        return redirect(back)
+    app.logger.info("Review saved: user %s, %s %s", g.user.id, target, key)
+    flash("Thank you! Your review is saved.")
+    return redirect(back)
+
+
+@app.route("/place/<xid>/review", methods=["POST"])
+@login_required
+@limiter.limit("20 per hour")
+def review_place(xid):
+    if not is_valid_xid(xid):
+        abort(404)
+    try:
+        data = api_client.get_place(xid)        # the real name, not one sent by the browser
+    except api_client.ApiError as e:
+        return api_error_page(e)
+    if data is None:
+        abort(404)
+    return save_review("place", xid, data["name"], url_for("place", xid=xid) + "#reviews")
+
+
+@app.route("/reviews/city", methods=["GET", "POST"])
+@limiter.limit("60 per minute")
+def city_reviews():
+    """/reviews/city?city=Rome : reviews of a destination (reading: everyone;
+    writing: logged-in users)."""
+    errors, form = validate_search({"city": request.values.get("city", "")}, api_client.CATEGORIES)
+    if errors.get("city"):
+        abort(404)
+    try:
+        city = api_client.find_city(form["city"])   # canonical name + country
+    except api_client.ApiError as e:
+        return api_error_page(e)
+    if city is None:
+        abort(404)
+    key = city_key(city["name"], city["country"])
+
+    if request.method == "POST":
+        if g.user is None:
+            return redirect(url_for("login", next=request.full_path))
+        return save_review("city", key, city["name"],
+                           url_for("city_reviews", city=city["name"]) + "#reviews")
+
+    reviews, mine = reviews_for("city", key)
+    return render_template("city_reviews.html", city=city, reviews=reviews, mine=mine,
+                           summary=review_summary("city", key))
+
+
+@app.route("/reviews/<int:review_id>/delete", methods=["POST"])
+@login_required
+def review_delete(review_id):
+    review = db.get_or_404(Review, review_id)
+    if review.user_id != g.user.id:              # only the author (A01)
+        abort(403)
+    target, key, name = review.target, review.target_key, review.target_name
+    db.session.delete(review)                    # cascade deletes its photos
+    db.session.commit()
+    flash("Your review was deleted.")
+    if target == "place":
+        return redirect(url_for("place", xid=key) + "#reviews")
+    return redirect(url_for("city_reviews", city=name) + "#reviews")
+
+
+@app.route("/photos/<int:photo_id>")
+@app.route("/photos/<int:photo_id>/thumb", endpoint="photo_thumb")
+def photo(photo_id):
+    """Serve a review photo. Always a JPEG we produced ourselves (photos.py)."""
+    picture = db.get_or_404(ReviewPhoto, photo_id)
+    body = picture.thumb if request.endpoint == "photo_thumb" else picture.data
+    response = Response(body, mimetype="image/jpeg")
+    response.headers["Cache-Control"] = "public, max-age=86400"
+    return response
+
+
+
 # ---------- error pages ----------------------------------------------
 @app.errorhandler(404)
 def not_found(e):
@@ -285,7 +433,8 @@ def not_found(e):
 
 @app.errorhandler(403)
 def forbidden(e):
-    app.logger.warning("403 access denied: user %s tried %s %s", g.user.id if g.user else None,
+    user = g.get("user")
+    app.logger.warning("403 access denied: user %s tried %s %s", user.id if user else None,
                        request.method, request.path)
     return render_template("error.html", code=403, title="Not allowed",
                            message="This page belongs to another account."), 403
@@ -295,6 +444,12 @@ def forbidden(e):
 def bad_request(e):
     return render_template("error.html", code=400, title="Bad request",
                            message="The request was not valid."), 400
+
+
+@app.errorhandler(413)
+def too_large(e):
+    return render_template("error.html", code=413, title="Upload too large",
+                           message="Photos: at most 4 per review and 5 MB each."), 413
 
 
 @app.errorhandler(429)
@@ -468,19 +623,72 @@ def get_own_item(trip, item_id):
     return db.first_or_404(db.select(TripItem).filter_by(id=item_id, trip_id=trip.id))
 
 
-def locate_destination(name):
-    """Coordinates of the trip destination (for weather and maps).
+STOP_LETTERS = "ABCDEFGHIJ"          # stop A, B, C ... (max 10 stops)
 
-    Returns (lat, lon), (None, None) if the API is down (the trip is still
-    saved, just without weather), or False if the city does not exist.
+
+def locate_stops(stops, previous=()):
+    """Find the coordinates and country of each stop (for weather and maps).
+
+    `stops` = the dicts from validate_trip(); `previous` = the trip's stops
+    before an edit: a city already located is reused, with no API call.
+    Returns the errors {"stop-<row>": message} for cities that do not exist.
+    If the API is down the stop is still saved, just without coordinates.
     """
-    try:
-        city = api_client.find_city(name)
-    except api_client.ApiError:
-        return None, None
-    if city is None:
-        return False
-    return city["lat"], city["lon"]
+    known = {s.city.lower(): s for s in previous if s.lat is not None}
+    errors = {}
+    for stop in stops:
+        old = known.get(stop["city"].lower())
+        if old:
+            stop.update(lat=old.lat, lon=old.lon, country=old.country)
+            continue
+        try:
+            city = api_client.find_city(stop["city"])
+        except api_client.ApiError:
+            stop.update(lat=None, lon=None, country=None)
+            continue
+        if city is None:
+            errors[f"stop-{stop['row']}"] = f"We could not find a city called \"{stop['city']}\"."
+        else:
+            stop.update(lat=city["lat"], lon=city["lon"], country=city["country"])
+    return errors
+
+
+def save_stops(trip, data):
+    """Write the validated title and stops into the trip (not committed yet)."""
+    trip.title = data["title"]
+    # Remove the old stops FIRST and flush, so that the new stop number 0 does
+    # not clash with the old one (UNIQUE trip_id + position).
+    trip.stops.clear()                      # delete-orphan: the rows are deleted
+    db.session.flush()
+    for position, stop in enumerate(data["stops"]):
+        trip.stops.append(TripStop(position=position, city=stop["city"],
+                                   country=stop["country"], lat=stop["lat"], lon=stop["lon"],
+                                   start_date=stop["start_date"], end_date=stop["end_date"]))
+    # Summary columns kept on Trip (lists, old code): see models.py
+    label = " → ".join(stop["city"] for stop in data["stops"])
+    trip.destination = label if len(label) <= 120 else label[:119] + "…"
+    trip.dest_lat, trip.dest_lon = data["stops"][0]["lat"], data["stops"][0]["lon"]
+    trip.start_date, trip.end_date = data["start_date"], data["end_date"]
+
+
+def form_rows(form=None, errors=None, trip=None, first_city=""):
+    """The destination rows to show in the trip form: what was just typed
+    (after an error), the trip's stops (edit), or one row (new trip)."""
+    errors = errors or {}
+    if form is not None:
+        cities, starts, ends = (form.getlist("stop_city"), form.getlist("stop_start"),
+                                form.getlist("stop_end"))
+        rows = [{"city": cities[i] if i < len(cities) else "",
+                 "start": starts[i] if i < len(starts) else "",
+                 "end": ends[i] if i < len(ends) else "",
+                 "error": errors.get(f"stop-{i}")}
+                for i in range(max(len(cities), len(starts), len(ends)))]
+    elif trip is not None:
+        rows = [{"city": s.city, "start": s.start_date.isoformat(),
+                 "end": s.end_date.isoformat(), "error": None} for s in trip.stops]
+    else:
+        rows = [{"city": first_city, "start": "", "end": "", "error": None}]
+    return rows or [{"city": "", "start": "", "end": "", "error": None}]
 
 
 @app.route("/trips")
@@ -499,17 +707,15 @@ def trip_new():
     if request.method == "POST":
         errors, data = validate_trip(request.form)
         if not errors:
-            coords = locate_destination(data["destination"])
-            if coords is False:
-                errors["destination"] = f"We could not find a city called \"{data['destination']}\"."
+            errors = locate_stops(data["stops"])          # unknown city -> error
         if errors:
             return render_template("trip_form.html", trip=None, errors=errors,
-                                   data=request.form), 400
+                                   title=request.form.get("title", ""),
+                                   rows=form_rows(request.form, errors),
+                                   next=request.form.get("next", "")), 400
 
-        trip = Trip(user_id=g.user.id, title=data["title"],
-                    destination=data["destination"],
-                    start_date=data["start_date"], end_date=data["end_date"],
-                    dest_lat=coords[0], dest_lon=coords[1])
+        trip = Trip(user_id=g.user.id)
+        save_stops(trip, data)
         db.session.add(trip)
         db.session.commit()
         flash(f"Trip \"{trip.title}\" created.")
@@ -518,33 +724,87 @@ def trip_new():
             return redirect(safe_next("trips"))
         return redirect(url_for("trip_detail", trip_id=trip.id))
 
-    # Pre-fill the destination when coming from a search (?destination=Rome)
-    data = {"destination": request.args.get("destination", "")[:80],
-            "next": request.args.get("next", "")}
-    return render_template("trip_form.html", trip=None, errors={}, data=data)
+    # Pre-fill the first destination when coming from a search (?destination=Rome)
+    return render_template("trip_form.html", trip=None, errors={}, title="",
+                           rows=form_rows(first_city=request.args.get("destination", "")[:80]),
+                           next=request.args.get("next", ""))
+
+
+def forecast_window(stop):
+    """True if some day of this stop is inside the 7-day forecast."""
+    today = date.today()
+    return stop.end_date >= today and stop.start_date <= today + timedelta(days=6)
 
 
 @app.route("/trips/<int:trip_id>")
 @login_required
 def trip_detail(trip_id):
     trip = get_own_trip(trip_id)
-    forecast = None
-    if trip.dest_lat is not None and trip.status != "past":
-        try:
-            forecast = api_client.get_forecast(trip.dest_lat, trip.dest_lon)
-        except api_client.ApiError:
-            forecast = None          # weather is optional
-    # Number the stops in itinerary order (day 1 first, unscheduled last).
-    # The SAME numbers appear in the list and on the map.
-    numbers, markers = {}, []
+
+    # Weather: one forecast per destination whose dates are in the next 7 days
+    weather = []
+    for stop in trip.stops:
+        if stop.lat is not None and forecast_window(stop):
+            try:
+                weather.append((stop, api_client.get_forecast(stop.lat, stop.lon)))
+            except api_client.ApiError:
+                pass                          # weather is optional
+
+    # Map: a letter pin per destination (A, B, C ...) joined by the route,
+    # and a numbered pin per planned place. The SAME numbers are in the list.
+    markers, route = [], []
+    for stop in trip.stops:
+        if stop.lat is not None:
+            letter = STOP_LETTERS[stop.position]
+            markers.append(map_marker(stop.lat, stop.lon, letter,
+                                      f"{letter} · {stop.city}", url_for("search", city=stop.city),
+                                      kind="stop"))
+            route.append([stop.lat, stop.lon])
+    numbers = {}
     for day, items in trip.itinerary():
         for item in items:
             numbers[item.id] = len(numbers) + 1
             if item.place_lat is not None and item.place_lon is not None:
                 markers.append(map_marker(item.place_lat, item.place_lon, str(numbers[item.id]),
                                           item.place_name, url_for("place", xid=item.place_xid)))
-    return render_template("trip.html", trip=trip, forecast=forecast, numbers=numbers,
-                           map_data={"markers": markers, "line": True})
+    return render_template("trip.html", trip=trip, weather=weather, numbers=numbers,
+                           moves=trip.move_options(), today=date.today(),
+                           letters=STOP_LETTERS,
+                           map_data={"markers": markers, "route": route if len(route) > 1 else []})
+
+
+@app.route("/trips/<int:trip_id>/stops/<int:position>/ideas")
+@login_required
+@limiter.limit("60 per minute")
+def trip_ideas(trip_id, position):
+    """Suggested activities for ONE destination of my trip: the most popular
+    attractions around that city, each with a quick "Add to my plan" form."""
+    trip = get_own_trip(trip_id)
+    stop = next((s for s in trip.stops if s.position == position), None)
+    if stop is None:
+        abort(404)
+    kind = request.args.get("kind", "all")
+    page = request.args.get("page", "1")
+    if kind not in api_client.CATEGORIES:
+        kind = "all"
+    page = int(page) if page.isdecimal() and 1 <= int(page) <= 100 else 1
+
+    result, problem = None, None
+    if stop.lat is None:
+        problem = (f"We don't know where {stop.city} is yet (the map service was down when "
+                   f"the trip was saved). Edit and save the trip to try again.")
+    else:
+        try:
+            result = api_client.list_places(stop.lat, stop.lon, kind, page)
+        except api_client.ApiError as e:
+            problem = str(e)
+
+    # The days of this destination, for the "which day?" menu of each idea
+    stop_days = [stop.start_date + timedelta(days=n) for n in range(stop.days)]
+    planned = {i.place_xid for i in trip.items}
+    return render_template("ideas.html", trip=trip, stop=stop, letter=STOP_LETTERS[stop.position],
+                           result=result, problem=problem, kind=kind, stop_days=stop_days,
+                           planned=planned)
 
 
 @app.route("/trips/<int:trip_id>/edit", methods=["GET", "POST"])
@@ -553,18 +813,14 @@ def trip_edit(trip_id):
     trip = get_own_trip(trip_id)
     if request.method == "POST":
         errors, data = validate_trip(request.form)
-        coords = (trip.dest_lat, trip.dest_lon)
-        if not errors and data["destination"].lower() != trip.destination.lower():
-            coords = locate_destination(data["destination"])   # new city
-            if coords is False:
-                errors["destination"] = f"We could not find a city called \"{data['destination']}\"."
+        if not errors:
+            errors = locate_stops(data["stops"], previous=trip.stops)   # reuse known cities
         if errors:
             return render_template("trip_form.html", trip=trip, errors=errors,
-                                   data=request.form), 400
+                                   title=request.form.get("title", ""),
+                                   rows=form_rows(request.form, errors), next=""), 400
 
-        trip.title, trip.destination = data["title"], data["destination"]
-        trip.start_date, trip.end_date = data["start_date"], data["end_date"]
-        trip.dest_lat, trip.dest_lon = coords
+        save_stops(trip, data)
         # Places planned on a day that is no longer in the trip -> unscheduled
         moved = 0
         for item in trip.items:
@@ -575,9 +831,8 @@ def trip_edit(trip_id):
         flash("Trip updated." + (f" {moved} place(s) moved to \"Not scheduled yet\"." if moved else ""))
         return redirect(url_for("trip_detail", trip_id=trip.id))
 
-    data = {"title": trip.title, "destination": trip.destination,
-            "start_date": trip.start_date.isoformat(), "end_date": trip.end_date.isoformat()}
-    return render_template("trip_form.html", trip=trip, errors={}, data=data)
+    return render_template("trip_form.html", trip=trip, errors={}, title=trip.title,
+                           rows=form_rows(trip=trip), next="")
 
 
 @app.route("/trips/<int:trip_id>/delete", methods=["POST"])
@@ -613,7 +868,8 @@ def trip_item_add():
         db.session.add(TripItem(trip_id=trip.id, sort_order=last + 1,
                                 place_xid=item["place_xid"], place_name=item["place_name"],
                                 place_lat=item["place_lat"], place_lon=item["place_lon"],
-                                visit_date=item["visit_date"], notes=item["notes"]))
+                                visit_date=item["visit_date"], visit_time=item["visit_time"],
+                                notes=item["notes"]))
         db.session.commit()
     except IntegrityError:
         # UNIQUE (trip_id, place_xid): this place is already in that trip
@@ -634,7 +890,8 @@ def trip_item_update(trip_id, item_id):
     if errors:
         flash("Not saved: " + " ".join(errors.values()))
     else:
-        item.visit_date, item.notes = details["visit_date"], details["notes"]
+        item.visit_date, item.visit_time = details["visit_date"], details["visit_time"]
+        item.notes = details["notes"]
         db.session.commit()
         flash(f"Updated \"{item.place_name}\".")
     return redirect(url_for("trip_detail", trip_id=trip.id) + f"#item-{item.id}")
@@ -650,7 +907,10 @@ def trip_item_move(trip_id, item_id):
     if direction not in ("up", "down"):
         abort(400)
 
-    same_day = [i for i in trip.items if i.visit_date == item.visit_date]
+    if item.visit_time is not None:              # timed places follow their time
+        return redirect(url_for("trip_detail", trip_id=trip.id) + f"#item-{item.id}")
+    same_day = [i for i in trip.items
+                if i.visit_date == item.visit_date and i.visit_time is None]
     for position, i in enumerate(same_day):     # renumber 0, 1, 2 ... first
         i.sort_order = position
     index = same_day.index(item)

@@ -1,0 +1,13 @@
+{% extends "base.html" %}
+{# "with context": the macro needs current_user (set by the context processor) #}
+{% from "_reviews.html" import review_section with context %}
+{% block title %}Reviews of {{ city.name }}{% endblock %}
+{% block content %}
+<a class="hint" href="{{ back_url() }}">← Back</a>
+<header class="results-head">
+  <h1>{{ city.name }}{% if city.country %} <small>{{ city.country }}</small>{% endif %}</h1>
+  <a class="btn secondary" href="{{ url_for('search', city=city.name) }}">Things to do in {{ city.name }}</a>
+</header>
+{{ review_section("How travellers rated " ~ city.name, reviews, mine, summary,
+                  url_for('city_reviews', city=city.name)) }}
+{% endblock %}

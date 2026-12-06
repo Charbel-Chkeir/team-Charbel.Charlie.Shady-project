@@ -8,11 +8,11 @@
 <header class="trip-head">
   <div>
     <h1>{{ trip.title }} <span class="badge">{{ trip.status | capitalize }}</span></h1>
-    <p class="hint">📍 {{ trip.destination }} · 🗓️ {{ trip.start_date.strftime("%a %d %b") }} –
-      {{ trip.end_date.strftime("%a %d %b %Y") }} · {{ trip.days }} day{{ "s" if trip.days > 1 }}</p>
+    <p class="hint">🗓️ {{ trip.start_date.strftime("%a %d %b") }} –
+      {{ trip.end_date.strftime("%a %d %b %Y") }} · {{ trip.days }} day{{ "s" if trip.days > 1 }}
+      · {{ trip.stops | length }} destination{{ "s" if trip.stops | length != 1 }}</p>
   </div>
   <div class="trip-actions">
-    <a class="btn" href="{{ url_for('search', city=trip.destination) }}">+ Find places in {{ trip.destination }}</a>
     <a class="btn secondary" href="{{ url_for('trip_edit', trip_id=trip.id) }}">Edit</a>
     <!-- Delete changes data -> POST + CSRF token; app.js asks data-confirm first -->
     <form method="post" action="{{ url_for('trip_delete', trip_id=trip.id) }}"
@@ -23,12 +23,31 @@
   </div>
 </header>
 
-{% if forecast %}
-  <section class="weather-strip" aria-label="Weather forecast">
-    {{ weather_days(forecast, trip.start_date, trip.end_date) }}
-    <p class="hint">Next 7 days in {{ trip.destination }}. Highlighted days are part of this trip.</p>
+<!-- The route: one card per destination, in travel order (A, B, C ...) -->
+<ol class="route" aria-label="Destinations">
+  {% for stop in trip.stops %}
+    <li class="route-stop">
+      <span class="num stop-letter" aria-hidden="true">{{ letters[stop.position] }}</span>
+      <span class="route-city">{{ stop.city }}{% if stop.country %} <small>{{ stop.country }}</small>{% endif %}</span>
+      <span class="route-dates">{{ stop.start_date.strftime("%d %b") }}{% if stop.end_date != stop.start_date %} – {{ stop.end_date.strftime("%d %b") }}{% endif %}
+        · {{ stop.days }} day{{ "s" if stop.days > 1 }}</span>
+      <span class="route-links">
+        <a class="route-find" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}">💡 Ideas</a>
+        <a class="route-find" href="{{ url_for('search', city=stop.city) }}">Search</a>
+        {% if stop.start_date <= today %}<a class="route-find" href="{{ url_for('city_reviews', city=stop.city) }}#reviews">★ Review</a>{% endif %}
+      </span>
+    </li>
+  {% endfor %}
+</ol>
+
+<!-- Weather: one row per destination whose dates are in the next 7 days -->
+{% for stop, forecast in weather %}
+  <section class="weather-strip" aria-label="Weather forecast for {{ stop.city }}">
+    <h3 class="weather-city">{{ letters[stop.position] }} · {{ stop.city }}</h3>
+    {{ weather_days(forecast, stop.start_date, stop.end_date) }}
   </section>
-{% endif %}
+{% endfor %}
+{% if weather %}<p class="hint">Highlighted days: when you are in that city.</p>{% endif %}
 
 {% set days = trip.itinerary() %}
 <div class="trip-layout">
@@ -37,26 +56,32 @@
 {% if days %}
   {% for day, items in days %}
     <section class="day">
-      <h3>{% if day %}Day {{ (day - trip.start_date).days + 1 }} · {{ day.strftime("%A %d %B") }}{% else %}Not scheduled yet{% endif %}</h3>
+      <h3>{% if day %}Day {{ (day - trip.start_date).days + 1 }} · {{ day.strftime("%A %d %B") }}
+          {%- set here = trip.stops_on(day) %}{% if here %} · <span class="day-city">{{ here | map(attribute="city") | join(" → ") }}</span>{% endif %}
+        {%- else %}Not scheduled yet{% endif %}</h3>
       <ol class="itinerary">
         {% for item in items %}
           <li class="stop" id="item-{{ item.id }}">
             <div class="stop-main">
               <!-- same number as the marker on the map (computed in app.py) -->
               <span class="num" aria-hidden="true">{{ numbers[item.id] }}</span>
+              {% if item.visit_time %}<time class="stop-time">{{ item.visit_time.strftime("%H:%M") }}</time>{% endif %}
               <a class="stop-name" href="{{ url_for('place', xid=item.place_xid) }}">{{ item.place_name }}</a>
+              {% if item.visit_date and item.visit_date <= today %}<a class="review-link" href="{{ url_for('place', xid=item.place_xid) }}#reviews">★ Review</a>{% endif %}
               {% if item.notes %}<p class="stop-notes" dir="auto">{{ item.notes }}</p>{% endif %}
             </div>
 
             <div class="stop-actions">
-              <!-- ↑ hidden for the first place of the day, ↓ for the last -->
-              {% if not loop.first %}
+              <!-- Arrows only for places WITHOUT a time (timed places follow their time);
+                   moves[item.id] = (can go up, can go down), computed in models.py -->
+              {% set can_up, can_down = moves.get(item.id, (false, false)) %}
+              {% if can_up %}
                 <form method="post" action="{{ url_for('trip_item_move', trip_id=trip.id, item_id=item.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button class="icon-btn" name="direction" value="up" title="Move up" aria-label="Move up">↑</button>
                 </form>
               {% endif %}
-              {% if not loop.last %}
+              {% if can_down %}
                 <form method="post" action="{{ url_for('trip_item_move', trip_id=trip.id, item_id=item.id) }}">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button class="icon-btn" name="direction" value="down" title="Move down" aria-label="Move down">↓</button>
@@ -71,12 +96,15 @@
 
             <!-- <details> = a built-in show/hide box, no JavaScript needed -->
             <details class="stop-edit">
-              <summary>Edit day &amp; notes</summary>
+              <summary>Edit day, time &amp; notes</summary>
               <form method="post" action="{{ url_for('trip_item_update', trip_id=trip.id, item_id=item.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>Day
                   <input type="date" name="visit_date" value="{{ item.visit_date.isoformat() if item.visit_date else '' }}"
                          min="{{ trip.start_date.isoformat() }}" max="{{ trip.end_date.isoformat() }}">
+                </label>
+                <label>Time
+                  <input type="time" name="visit_time" value="{{ item.visit_time.strftime('%H:%M') if item.visit_time else '' }}">
                 </label>
                 <label>Notes
                   <textarea name="notes" maxlength="500" rows="2">{{ item.notes or '' }}</textarea>
@@ -92,8 +120,7 @@
 {% else %}
   <div class="empty">
     <p><strong>No places planned yet.</strong></p>
-    <p><a href="{{ url_for('search', city=trip.destination) }}">Search {{ trip.destination }}</a>,
-       open an attraction and press "Add to trip".</p>
+    <p>Press <strong>💡 Ideas</strong> on a destination above for suggested activities, or search a city and use "Add to a trip".</p>
   </div>
 {% endif %}
 </div>
@@ -102,7 +129,7 @@
   <aside class="trip-map">
     <h2>Map</h2>
     {{ map_box(map_data, "Map of the planned places", "sticky tall") }}
-    <p class="hint">Numbers follow the itinerary order.</p>
+    <p class="hint">Letters = destinations (joined in travel order) · numbers = planned places.</p>
   </aside>
 {% endif %}
 </div>

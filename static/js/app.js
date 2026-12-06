@@ -82,7 +82,53 @@ window.addEventListener("pageshow", function () {
 });
 
 
-/* 4. Mobile menu ------------------------------------------------------- */
+/* 4. Trip form: add / remove destination rows ---------------------------
+   The rows are plain inputs with repeated names (stop_city, stop_start,
+   stop_end); the server reads them in order and validates everything again. */
+var stopList = document.querySelector("[data-stop-list]");
+var addStop = document.querySelector("[data-add-stop]");
+var stopTemplate = document.getElementById("stop-row-template");
+
+function renumberStops() {
+  var rows = stopList.querySelectorAll(".stop-row");
+  rows.forEach(function (row, index) {
+    row.querySelector(".stop-letter").textContent = index + 1;
+  });
+  addStop.disabled = rows.length >= Number(stopList.dataset.max);
+}
+
+if (stopList && addStop && stopTemplate) {
+  addStop.addEventListener("click", function () {
+    var row = stopTemplate.content.firstElementChild.cloneNode(true);
+    // Convenience: the new city starts on the day the previous one ends.
+    var departures = stopList.querySelectorAll("input[name=stop_end]");
+    var lastDeparture = departures.length ? departures[departures.length - 1].value : "";
+    row.querySelector("input[name=stop_start]").value = lastDeparture;
+    stopList.appendChild(row);
+    renumberStops();
+    row.querySelector("input[name=stop_city]").focus();
+  });
+
+  stopList.addEventListener("click", function (event) {
+    var button = event.target.closest("[data-remove-stop]");
+    if (!button) {
+      return;
+    }
+    if (stopList.querySelectorAll(".stop-row").length > 1) {
+      button.closest(".stop-row").remove();       // keep at least one row
+    } else {
+      button.closest(".stop-row").querySelectorAll("input").forEach(function (input) {
+        input.value = "";
+      });
+    }
+    renumberStops();
+  });
+
+  renumberStops();
+}
+
+
+/* 5. Mobile menu ------------------------------------------------------- */
 var toggle = document.querySelector(".nav-toggle");
 if (toggle) {
   toggle.addEventListener("click", function () {
