@@ -1,6 +1,6 @@
 # WanderWise – Testing
 
-## 1. Automated tests (79)
+## 1. Automated tests (112)
 
 Run from the project folder, with the virtual environment active:
 
@@ -19,10 +19,16 @@ database (never `app.db` and never Render's database).
 | `tests/test_routes.py` | 15 | Search, place, weather and error pages; bad input never reaches the API; API down → 503; weather down → places still shown; XSS in API data is escaped |
 | `tests/test_trips.py` | 14 | Trips and itinerary CRUD, validation, ownership (**403 for another user on all 8 actions**), cascade delete, CSRF on POST |
 | `tests/test_ui.py` | 5 | Map data, static files, **no inline JavaScript** in templates (needed for the CSP) |
+| `tests/test_multi_destination.py` | 12 | Trips with several destinations: each city with its own dates, order kept, overlapping or reversed dates refused per row, at most 10 cities, map route, weather per city, **old one-city trips upgraded without losing data** |
+| `tests/test_timing.py` | 4 | Visit times: saved and shown in time order, invalid time refused, a time needs a day, the database upgrade adds the new column |
+| `tests/test_ideas.py` | 6 | Suggested activities for each destination: only the trip owner, days limited to that city's dates, adding an idea to the plan, "already in your plan" |
+| `tests/test_reviews.py` | 11 | Reviews and photos: one review per person (editing, not duplicating), 1–5 stars, average, **GPS data removed from photos**, fake images / too many / too big (413) refused, comments escaped, only the author can edit photos or delete, email never shown, city reviews |
 | `tests/test_security.py` | 14 | Security headers + CSP, rate limits (login, sign-up, search), open redirect, account enumeration, logging without passwords, cookie flags, debug off, no secrets in code, Render mode (ProxyFix, HSTS, Secure cookie, refuses to start without `SECRET_KEY`) |
 
 The tests also ran against **PostgreSQL 16** (the database Render uses) with
-the same result.
+the same result, and an upgrade from the Step 8 database was simulated:
+old users, trips, places and favorites are kept, the new tables and columns
+are added at start-up, and a second start changes nothing.
 
 ## 2. Dependency audit
 
@@ -30,7 +36,7 @@ the same result.
 pip install pip-audit
 pip-audit -r requirements.txt
 ```
-Result on 23 Nov 2026: **No known vulnerabilities found**.
+Result on 6 Dec 2026 (with Pillow added): **No known vulnerabilities found**.
 
 ## 3. Manual checklist (browser)
 
@@ -47,6 +53,13 @@ Result on 23 Nov 2026: **No known vulnerabilities found**.
 | 9 | Delete a trip → *Cancel* | Nothing deleted |
 | 10 | Second account (private window) opens `/trips/1` | **403 Not allowed** |
 | 11 | Narrow window (phone size) | ☰ Menu, no sideways scrolling, weather row scrolls by itself |
+| 12 | New trip: Rome 7–9, *+ Add destination*, Florence (arrival prefilled 9), Venice | Trip page: route A → B → C, weather per city, 3 lettered pins joined by a dashed line |
+| 13 | Edit the trip: Florence arrival before Rome's departure | Only the Florence row turns red, with "Arrive on or after …" |
+| 14 | *💡 Ideas* on a destination → add one with a day and a time | Added to that day, sorted by time; the idea shows "✓ In your plan" |
+| 15 | On a place: 4 stars, a comment, a phone photo → *Post review* | Review shown first with "Your review"; average updated; the photo opens full size |
+| 16 | Download that photo and check its properties | No location (GPS) data |
+| 17 | Second account opens the same place | Sees the review and photo with the chosen name, never the email; no *Delete* button |
+| 18 | Upload a 30 MB file or a renamed `.txt` as a photo | "Upload too large" (413) / "not a supported image" — nothing saved |
 
 ## 4. Manual checks with curl (or Thunder Client)
 

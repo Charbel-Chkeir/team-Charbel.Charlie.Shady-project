@@ -1,11 +1,14 @@
 {% extends "base.html" %}
 {% from "_macros.html" import place_image, map_box, leaflet_head, leaflet_scripts %}
+{# "with context": the macros need current_user (set by the context processor) #}
+{% from "_reviews.html" import review_section, review_summary with context %}
 {% block title %}{{ place.name }}{% endblock %}
 {% block head %}{{ leaflet_head() }}{% endblock %}
 {% block content %}
 <article class="place">
   <a class="hint" href="{{ back_url() }}">← Back</a>
   <h1>{{ place.name }}</h1>
+  <p><a class="rating-link" href="#reviews">{{ review_summary(summary) }}</a></p>
   {% if place.kinds %}
     <p class="tags">{% for k in place.kinds %}<span class="tag">{{ k }}</span>{% endfor %}</p>
   {% endif %}
@@ -60,9 +63,14 @@
                   {% endfor %}
                 </select>
               </label>
-              <label>Day <small>(optional)</small>
-                <input type="date" name="visit_date">
-              </label>
+              <div class="date-row">
+                <label>Day <small>(optional)</small>
+                  <input type="date" name="visit_date">
+                </label>
+                <label>Time <small>(optional)</small>
+                  <input type="time" name="visit_time">
+                </label>
+              </div>
               <label>Notes <small>(optional)</small>
                 <textarea name="notes" rows="2" maxlength="500" placeholder="e.g. Book tickets online, go early"></textarea>
               </label>
@@ -103,6 +111,8 @@
       {{ map_box(map_data, "Map showing " ~ place.name) }}
     </section>
   </div>
+
+  {{ review_section("Reviews", reviews, mine, summary, url_for('review_place', xid=place.xid)) }}
 </article>
 {% endblock %}
 {% block scripts %}{{ leaflet_scripts() }}{% endblock %}

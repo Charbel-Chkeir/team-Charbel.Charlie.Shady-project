@@ -138,8 +138,8 @@ class SecurityTests(unittest.TestCase):
     def test_access_denied_is_logged(self):
         alice = app.test_client()
         self.signup(alice)
-        alice.post("/trips/new", data={"title": "Mine", "destination": "Beirut",
-                                       "start_date": "2030-01-01", "end_date": "2030-01-02",
+        alice.post("/trips/new", data={"title": "Mine", "stop_city": "Beirut",
+                                       "stop_start": "2030-01-01", "stop_end": "2030-01-02",
                                        "csrf_token": csrf(alice, "/trips/new")})
         trip_url = "/trips/" + re.search(r"/trips/(\d+)", alice.get("/trips").get_data(as_text=True)).group(1)
         bob = app.test_client()
