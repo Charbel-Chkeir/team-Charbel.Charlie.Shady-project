@@ -238,23 +238,6 @@ Work was done on feature branches merged through pull requests
 `feature/multi-destination`, `feature/timing`, `feature/ideas`, `feature/reviews`,
 `feature/pretty-theme`, `feature/navigation`).
 
-## Optional theme (`static/style-pretty.css`)
-
-A warmer look (sand background, sea-blue buttons, coral highlights, serif
-headings, softer cards, a timeline for the days) as a layer on top of
-`style.css`. It only changes colours, fonts and shadows, not the layout. To try
-it, add this line in `templates/base.html` right after the `style.css` line;
-delete it to go back:
-
-```html
-<link rel="stylesheet" href="{{ url_for('static', filename='style-pretty.css') }}">
-```
-
-## AI use (Level 2 — assisted)
-
-AI (Claude, by Anthropic) was used as an assistant throughout the project.
-What it did, what we decided, and how every part was verified and tested:
-[docs/AI_STATEMENT.md](docs/AI_STATEMENT.md).
 
 ## Credits
 
