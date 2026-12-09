@@ -51,8 +51,19 @@ function popupContent(marker) {
 document.querySelectorAll(".map[data-map]").forEach(function (box) {
   var data = JSON.parse(box.dataset.map);
   var map = L.map(box, { scrollWheelZoom: false });   // page scroll stays normal
+  var status = box.querySelector(".map-status");
 
-  L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_CREDIT }).addTo(map);
+  var tiles = L.tileLayer(TILE_URL, { maxZoom: 19, attribution: TILE_CREDIT });
+  var tileFailed = false;
+  tiles.on("loading", function () {
+    tileFailed = false;
+    status.textContent = "Loading map…";
+  });
+  tiles.on("tileerror", function () { tileFailed = true; });
+  tiles.on("load", function () {
+    status.textContent = tileFailed ? "Some map tiles could not load. Place markers are still available." : "";
+  });
+  tiles.addTo(map);
 
   var points = [];
   data.markers.forEach(function (m) {

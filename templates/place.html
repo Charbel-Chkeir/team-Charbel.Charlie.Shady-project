@@ -40,14 +40,14 @@
       <!-- Save / remove favorite (login required) -->
       {% if current_user %}
         {% if place.xid in favorite_ids %}
-          <form method="post" action="{{ url_for('favorites_remove') }}">
+          <form method="post" action="{{ url_for('favorites_remove') }}" data-loading="Removing…">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="place_xid" value="{{ place.xid }}">
             <input type="hidden" name="next" value="{{ request.path }}">
             <button class="btn remove">♥ Remove from favorites</button>
           </form>
         {% else %}
-          <form method="post" action="{{ url_for('favorites_add') }}">
+          <form method="post" action="{{ url_for('favorites_add') }}" data-loading="Saving…">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="place_xid" value="{{ place.xid }}">
             <input type="hidden" name="place_name" value="{{ place.name }}">
@@ -68,7 +68,7 @@
             <!-- err = the error of the last try (app.py keep_form_error): shown here,
                  with the trip and day that were chosen -->
             {% set err = form_error if form_error and form_error.key == form_id else none %}
-            <form method="post" action="{{ url_for('trip_item_add') }}" class="add-trip-form" id="{{ form_id }}"
+            <form method="post" action="{{ url_for('trip_item_add') }}" class="add-trip-form" data-loading="Adding…" id="{{ form_id }}"
                   data-taken='{{ taken | tojson }}'>
               {% if err %}<p class="form-error" role="alert">{{ err.message }}</p>{% endif %}
               <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -77,8 +77,8 @@
               <input type="hidden" name="place_lat" value="{{ place.lat }}">
               <input type="hidden" name="place_lon" value="{{ place.lon }}">
               <input type="hidden" name="next" value="{{ request.path }}">
-              <label>Trip
-                <select name="trip_id" required data-trip-select>
+              <label for="place-trip">Trip
+                <select id="place-trip" name="trip_id" required data-trip-select>
                   {% for t, stop, days in trip_choices %}
                     {% set picked = (err.trip_id == t.id | string) if err else (t.id == chosen_trip) %}
                     <option value="{{ t.id }}" {% if picked %}selected{% endif %}>{{ t.title }} ({{ t.start_date.strftime("%d %b") }} – {{ t.end_date.strftime("%d %b") }})</option>
@@ -88,8 +88,8 @@
               <div class="date-row">
                 <!-- One group of days per trip; app.js shows only the chosen trip's group.
                    If the place is in one of the trip's cities: only that city's days. -->
-                <label>Day <small>(optional)</small>
-                  <select name="visit_date" data-day-select {% if err and err.field != "visit_time" %}autofocus aria-invalid="true"{% endif %}>
+                <label for="place-day">Day <small>(optional)</small>
+                  <select id="place-day" name="visit_date" data-day-select {% if err and err.field != "visit_time" %}autofocus aria-invalid="true"{% endif %}>
                     <option value="">No day yet</option>
                     {% for t, stop, days in trip_choices %}
                       <optgroup label="{{ t.title }}{% if stop %} · your days in {{ stop.city }}{% endif %}" data-trip="{{ t.id }}">
@@ -100,12 +100,12 @@
                     {% endfor %}
                   </select>
                 </label>
-                <label>Time <small>(optional)</small>
-                  {{ time_select(err.visit_time if err else "", invalid=err and err.field == "visit_time") }}
+                <label for="place-time">Time <small>(optional)</small>
+                  {{ time_select(err.visit_time if err else "", id="place-time", invalid=err and err.field == "visit_time") }}
                 </label>
               </div>
-              <label>Notes <small>(optional)</small>
-                <textarea name="notes" rows="2" maxlength="500" placeholder="e.g. Book tickets online, go early">{{ err.notes if err else '' }}</textarea>
+              <label for="place-notes">Notes <small>(optional)</small>
+                <textarea id="place-notes" name="notes" rows="2" maxlength="500" placeholder="e.g. Book tickets online, go early">{{ err.notes if err else '' }}</textarea>
               </label>
               <button type="submit" class="btn">＋ Add to trip</button>
             </form>
@@ -117,7 +117,7 @@
       {% endif %}
 
       <ul class="links">
-        <li><a href="{{ url_for('weather', lat=place.lat, lon=place.lon, name=place.name) }}">☀️ Weather forecast here</a></li>
+        <li><a data-loading href="{{ url_for('weather', lat=place.lat, lon=place.lon, name=place.name) }}">☀️ Weather forecast here</a></li>
         {% if place.wikipedia %}
           <li><a href="{{ place.wikipedia }}" target="_blank" rel="noopener noreferrer">📖 Wikipedia</a></li>
         {% endif %}

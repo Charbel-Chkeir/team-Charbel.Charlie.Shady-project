@@ -68,7 +68,9 @@
 
 {% macro map_box(map_data, label, size="") %}
 {% if map_data and map_data.markers %}
-<div class="map {{ size }}" role="region" aria-label="{{ label }}" data-map='{{ map_data | tojson }}'></div>
+<div class="map {{ size }}" role="region" aria-label="{{ label }}" data-map='{{ map_data | tojson }}'>
+  <p class="map-status" role="status">Interactive map unavailable.</p>
+</div>
 {% endif %}
 {% endmacro %}
 

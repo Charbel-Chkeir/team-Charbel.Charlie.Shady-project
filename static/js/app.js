@@ -56,9 +56,13 @@ function startLoading() {
 }
 
 document.querySelectorAll("form[data-loading]").forEach(function (form) {
-  form.addEventListener("submit", function () {
-    var button = form.querySelector("button[type=submit]");
-    if (button) {
+  form.addEventListener("submit", function (event) {
+    if (event.defaultPrevented) {
+      return;
+    }
+    var button = event.submitter;
+    // Named submit buttons send a value, so keep them enabled until navigation.
+    if (button && !button.name) {
       button.dataset.label = button.textContent;
       button.textContent = form.dataset.loading;
       button.disabled = true;
@@ -68,7 +72,11 @@ document.querySelectorAll("form[data-loading]").forEach(function (form) {
 });
 
 document.querySelectorAll("a[data-loading]").forEach(function (link) {
-  link.addEventListener("click", startLoading);
+  link.addEventListener("click", function (event) {
+    if (!event.defaultPrevented && !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey) {
+      startLoading();
+    }
+  });
 });
 
 // Coming back with the browser's Back button can show the page from memory:
@@ -78,6 +86,7 @@ window.addEventListener("pageshow", function () {
   document.querySelectorAll("button[data-label]").forEach(function (button) {
     button.textContent = button.dataset.label;
     button.disabled = false;
+    delete button.dataset.label;
   });
 });
 
@@ -118,10 +127,16 @@ function linkRowDates(row) {
 }
 
 if (stopList && addStop && stopTemplate) {
+  var nextStopId = stopList.children.length + 1;
   stopList.querySelectorAll(".stop-row").forEach(linkRowDates);
 
   addStop.addEventListener("click", function () {
     var row = stopTemplate.content.firstElementChild.cloneNode(true);
+    row.querySelectorAll('input:not([type="hidden"])').forEach(function (input) {
+      input.id = input.name + "-" + nextStopId;
+      input.closest("label").htmlFor = input.id;
+    });
+    nextStopId += 1;
     stopList.appendChild(row);
     row.querySelectorAll('input[type="date"]').forEach(dates.enhance);
     // Convenience: the new city starts on the day the previous one ends.
@@ -157,10 +172,17 @@ if (stopList && addStop && stopTemplate) {
 /* 5. Mobile menu ------------------------------------------------------- */
 var toggle = document.querySelector(".nav-toggle");
 if (toggle) {
+  var header = toggle.closest(".nav");
   toggle.addEventListener("click", function () {
-    var header = toggle.closest(".nav");
     var open = header.classList.toggle("open");
     toggle.setAttribute("aria-expanded", open ? "true" : "false");
+  });
+  header.addEventListener("keydown", function (event) {
+    if (event.key === "Escape" && header.classList.contains("open")) {
+      header.classList.remove("open");
+      toggle.setAttribute("aria-expanded", "false");
+      toggle.focus();
+    }
   });
 }
 
@@ -230,8 +252,8 @@ function setupCitySuggest(input) {
   list.setAttribute("aria-label", "Suggested cities");
   list.hidden = true;
   wrap.appendChild(list);
-  var status = document.createElement("span");     // read aloud by screen readers
-  status.className = "visually-hidden";
+  var status = document.createElement("span");
+  status.className = "suggest-status";
   status.setAttribute("role", "status");
   wrap.appendChild(status);
 
@@ -251,6 +273,7 @@ function setupCitySuggest(input) {
     input.setAttribute("aria-expanded", "false");
     input.removeAttribute("aria-activedescendant");
     active = -1;
+    status.textContent = "";
   }
 
   function highlight(index) {
@@ -309,24 +332,41 @@ function setupCitySuggest(input) {
       status.textContent = found.length + " cities suggested, use the arrow keys";
     } else {
       close();
+      status.textContent = "No city suggestions. You can still search by name.";
     }
   }
 
   function ask(text) {
-    if (pending) {
-      pending.abort();                             // an older, slower answer is not wanted
+    if (document.activeElement !== input) {
+      return;
     }
-    pending = new AbortController();
+    var request = new AbortController();
+    pending = request;
+    status.textContent = "Loading city suggestions…";
+
+    function isCurrent() {
+      return pending === request && input.value.trim() === text && document.activeElement === input;
+    }
+
     fetch("/api/cities?q=" + encodeURIComponent(text),
-          { signal: pending.signal, headers: { Accept: "application/json" } })
-      .then(function (response) { return response.ok ? response.json() : { cities: [] }; })
+          { signal: request.signal, headers: { Accept: "application/json" } })
+      .then(function (response) {
+        if (!response.ok) {
+          throw new Error("City suggestions unavailable");
+        }
+        return response.json();
+      })
       .then(function (data) {
-        // Still the same text and the box still in use? Then show the answer.
-        if (input.value.trim() === text && document.activeElement === input) {
+        if (isCurrent()) {
           show(data.cities || []);
         }
       })
-      .catch(function () {});                      // aborted or offline: no list, typing still works
+      .catch(function () {
+        if (isCurrent()) {
+          close();
+          status.textContent = "City suggestions unavailable. You can still search by name.";
+        }
+      });
   }
 
   input.addEventListener("input", function () {
@@ -335,8 +375,12 @@ function setupCitySuggest(input) {
       countryField.value = "";                     // typed by hand: no country any more
     }
     clearTimeout(timer);
+    if (pending) {
+      pending.abort();
+      pending = null;
+    }
+    close();
     if (text.length < 3) {
-      close();
       return;
     }
     timer = setTimeout(function () { ask(text); }, 250);   // wait for a pause in typing

@@ -19,7 +19,7 @@
 <!-- "Find a place in Rome": searches by name among THIS destination's places
      (around its saved coordinates), so it can never jump to another city.
      id="find": the "🔎 Find a place" button of the trip page lands here. -->
-<form class="search compact place-find" id="find" method="get"
+<form class="search compact place-find" id="find" method="get" data-loading="Searching…"
       action="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}" role="search">
   <label for="q">Find a place in {{ stop.city }}</label>
   <span class="place-find-row">
@@ -28,7 +28,7 @@
     <input type="hidden" name="kind" value="{{ kind }}">
     <button type="submit">🔎 Find</button>
   </span>
-  {% if q_error %}<span class="error" id="q-error">{{ q_error }}</span>{% endif %}
+  {% if q_error %}<span class="error" id="q-error" role="alert">{{ q_error }}</span>{% endif %}
   {% if q %}<a class="hint" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position, kind=kind) }}">✕ Clear “{{ q }}”</a>{% endif %}
 </form>
 
@@ -57,7 +57,7 @@
     {% for p in result.places %}
       <article class="card idea">
         <!-- ?trip=: the place page then selects this trip in "Add to a trip" -->
-        <a class="idea-name" href="{{ url_for('place', xid=p.xid, trip=trip.id) }}">{{ kind_icon(p.kinds) }} {{ p.name }}</a>
+        <a class="idea-name" data-loading href="{{ url_for('place', xid=p.xid, trip=trip.id) }}">{{ kind_icon(p.kinds) }} {{ p.name }}</a>
         {% if p.kinds %}<span class="pc-kinds">{{ p.kinds[:2] | join(' · ') }}</span>{% endif %}
         <span class="pc-dist">{{ p.dist_km }} km from the centre</span>
 
@@ -68,7 +68,7 @@
                the trip is mine and the day is one of this city's days.
                id = #anchor: after an error the page scrolls back to this form -->
           {% set err = form_error if form_error and form_error.key == "add-" ~ p.xid else none %}
-          <form method="post" action="{{ url_for('trip_item_add') }}" class="idea-add" id="add-{{ p.xid }}">
+          <form method="post" action="{{ url_for('trip_item_add') }}" class="idea-add" data-loading="Adding…" id="add-{{ p.xid }}">
             {% if err %}<p class="form-error" role="alert">{{ err.message }}</p>{% endif %}
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="trip_id" value="{{ trip.id }}">

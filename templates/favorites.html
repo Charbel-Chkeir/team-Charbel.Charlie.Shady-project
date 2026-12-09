@@ -8,9 +8,9 @@
     {% for f in favorites %}
       <div class="card">
         <a href="{{ url_for('place', xid=f.place_xid) }}">
-          {{ place_image(f.place_image, f.place_name) }}<span>{{ f.place_name }}</span>
+          {{ place_image(f.place_image, "") }}<span>{{ f.place_name }}</span>
         </a>
-        <form method="post" action="{{ url_for('favorites_remove') }}">
+        <form method="post" action="{{ url_for('favorites_remove') }}" data-loading="Removing…">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <input type="hidden" name="place_xid" value="{{ f.place_xid }}">
           <input type="hidden" name="next" value="{{ url_for('favorites') }}">

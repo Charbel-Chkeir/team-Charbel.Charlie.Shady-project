@@ -11,7 +11,7 @@
       <a href="{{ url_for('city_reviews', city=city.name) }}">Traveller reviews of {{ city.name }}</a></p>
     <!-- 1. Find a place by name INSIDE this city: the city (and its country)
             travel in hidden fields, so the search stays locked on this city. -->
-    <form class="search compact place-find" id="find" action="{{ url_for('search') }}" method="get" role="search">
+    <form class="search compact place-find" id="find" data-loading="Searching…" action="{{ url_for('search') }}" method="get" role="search">
       <label for="q">Find a place in {{ city.name }}</label>
       <span class="place-find-row">
         <input id="q" type="search" name="q" value="{{ form.q }}" maxlength="60"
@@ -21,7 +21,7 @@
         <input type="hidden" name="kind" value="{{ form.kind }}">
         <button type="submit">🔎 Find</button>
       </span>
-      {% if q_error %}<span class="error" id="q-error">{{ q_error }}</span>{% endif %}
+      {% if q_error %}<span class="error" id="q-error" role="alert">{{ q_error }}</span>{% endif %}
       {% if form.q %}<a class="hint" href="{{ url_for('search', city=form.city, country=form.country or None, kind=form.kind) }}">✕ Clear “{{ form.q }}”</a>{% endif %}
     </form>
     <!-- 2. Another city: a separate, closed box, so the two are never mixed up -->
@@ -45,7 +45,7 @@
 <section class="weather-strip" aria-label="7-day weather forecast">
   {% if forecast %}
     {{ weather_days(forecast) }}
-    <a class="hint" href="{{ url_for('weather', lat=city.lat, lon=city.lon, name=city.name) }}">Full forecast →</a>
+    <a class="hint" data-loading href="{{ url_for('weather', lat=city.lat, lon=city.lon, name=city.name) }}">Full forecast →</a>
   {% else %}
     <p class="hint">Weather is unavailable right now.</p>
   {% endif %}
@@ -68,7 +68,7 @@
     <!-- Numbers on the cards = numbers on the map -->
     <div class="cards">
       {% for p in result.places %}
-        <a class="card place-card" href="{{ url_for('place', xid=p.xid) }}">
+        <a class="card place-card" data-loading href="{{ url_for('place', xid=p.xid) }}">
           <span class="pc-top">
             <span class="num" aria-hidden="true">{{ loop.index }}</span>
             {{ kind_icon(p.kinds) }}

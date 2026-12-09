@@ -41,6 +41,10 @@
     // error state and placeholder, so the page still says what is wrong.
     var shown = picker.altInput || picker.mobileInput;
     if (shown) {
+      if (input.id) {
+        shown.id = input.id;
+        input.removeAttribute("id");
+      }
       ["aria-invalid", "aria-describedby"].forEach(function (name) {
         if (input.hasAttribute(name)) {
           shown.setAttribute(name, input.getAttribute(name));

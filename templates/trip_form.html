@@ -7,21 +7,21 @@
 {% macro stop_row(r, number) %}
 <li class="stop-row{% if r.error %} has-error{% endif %}">
   <span class="num stop-letter" aria-hidden="true">{{ number }}</span>
-  <label>City
-    <input type="text" name="stop_city" value="{{ r.city }}" maxlength="80" placeholder="e.g. Rome"
+  <label {% if number %}for="stop_city-{{ number }}"{% endif %}>City
+    <input type="text" name="stop_city" {% if number %}id="stop_city-{{ number }}"{% endif %} value="{{ r.city }}" maxlength="80" placeholder="e.g. Rome"
            autocomplete="off" data-city-suggest>
     <!-- country of the chosen suggestion ("IT"): the server then finds THAT city -->
     <input type="hidden" name="stop_country" value="{{ r.country }}">
   </label>
-  <label>Arrival
-    <input type="date" name="stop_start" value="{{ r.start }}">
+  <label {% if number %}for="stop_start-{{ number }}"{% endif %}>Arrival
+    <input type="date" name="stop_start" {% if number %}id="stop_start-{{ number }}"{% endif %} value="{{ r.start }}">
   </label>
-  <label>Departure
-    <input type="date" name="stop_end" value="{{ r.end }}">
+  <label {% if number %}for="stop_end-{{ number }}"{% endif %}>Departure
+    <input type="date" name="stop_end" {% if number %}id="stop_end-{{ number }}"{% endif %} value="{{ r.end }}">
   </label>
   <button type="button" class="icon-btn danger" data-remove-stop title="Remove this destination"
           aria-label="Remove this destination">✕</button>
-  {% if r.error %}<span class="error">{{ r.error }}</span>{% endif %}
+  {% if r.error %}<span class="error" role="alert">{{ r.error }}</span>{% endif %}
 </li>
 {% endmacro %}
 
@@ -30,16 +30,16 @@
 <a class="hint" href="{{ url_for('trip_detail', trip_id=trip.id) if trip else url_for('trips') }}">← Back</a>
 <h1>{{ "Edit trip" if trip else "Plan a new trip" }}</h1>
 
-<form method="post" novalidate class="auth trip-form"
+<form method="post" novalidate class="auth trip-form" data-loading="Saving trip…"
       action="{{ url_for('trip_edit', trip_id=trip.id) if trip else url_for('trip_new') }}">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
   {% if not trip and next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
 
-  <label>Title
-    <input type="text" name="title" value="{{ title }}" maxlength="120"
+  <label for="trip-title">Title
+    <input type="text" id="trip-title" name="title" value="{{ title }}" maxlength="120"
            placeholder="e.g. Italy in spring" required>
   </label>
-  {% if errors.get('title') %}<span class="error">{{ errors['title'] }}</span>{% endif %}
+  {% if errors.get('title') %}<span class="error" role="alert">{{ errors['title'] }}</span>{% endif %}
 
   <fieldset class="stops">
     <legend>Destinations, in travel order</legend>
@@ -47,7 +47,7 @@
     <ol class="stop-list" data-stop-list data-max="10">
       {% for r in rows %}{{ stop_row(r, loop.index) }}{% endfor %}
     </ol>
-    {% if errors.get('stops') %}<span class="error">{{ errors['stops'] }}</span>{% endif %}
+    {% if errors.get('stops') %}<span class="error" role="alert">{{ errors['stops'] }}</span>{% endif %}
 
     <!-- app.js copies this empty row when "+ Add destination" is pressed -->
     <template id="stop-row-template">{{ stop_row({"city": "", "start": "", "end": "", "error": none}, "") }}</template>

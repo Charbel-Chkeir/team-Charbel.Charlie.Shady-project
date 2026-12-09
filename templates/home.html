@@ -28,9 +28,9 @@
 
     <button type="submit">Search</button>
   </form>
-  {% if errors.get('city') %}<p class="error" id="city-error">{{ errors['city'] }}</p>{% endif %}
-  {% if errors.get('kind') %}<p class="error">{{ errors['kind'] }}</p>{% endif %}
-  {% if errors.get('page') %}<p class="error">{{ errors['page'] }}</p>{% endif %}
+  {% if errors.get('city') %}<p class="error" id="city-error" role="alert">{{ errors['city'] }}</p>{% endif %}
+  {% if errors.get('kind') %}<p class="error" role="alert">{{ errors['kind'] }}</p>{% endif %}
+  {% if errors.get('page') %}<p class="error" role="alert">{{ errors['page'] }}</p>{% endif %}
 
   <p class="popular">Popular:
     {% for c in ["Beirut", "Byblos", "Rome", "Paris", "Istanbul"] %}

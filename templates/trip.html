@@ -17,7 +17,7 @@
     <a class="btn secondary" href="{{ url_for('trip_edit', trip_id=trip.id) }}">Edit</a>
     <!-- Delete changes data -> POST + CSRF token; app.js asks data-confirm first -->
     <form method="post" action="{{ url_for('trip_delete', trip_id=trip.id) }}"
-          data-confirm="Delete this trip and all its planned places?">
+          data-loading="Deleting trip…" data-confirm="Delete this trip and all its planned places?">
       <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
       <button class="btn remove">Delete</button>
     </form>
@@ -36,7 +36,7 @@
       <span class="route-actions">
         <!-- #find: the "Find a place in <city>" box, which only searches THIS city
              (the same page also lists the city's most popular places) -->
-        <a class="btn small" href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}#find">🔎 Find a place in {{ stop.city }}</a>
+        <a class="btn small" data-loading href="{{ url_for('trip_ideas', trip_id=trip.id, position=stop.position) }}#find">🔎 Find a place in {{ stop.city }}</a>
         {% if stop.start_date <= today %}<a class="btn small secondary" href="{{ url_for('city_reviews', city=stop.city) }}#reviews">★ Review {{ stop.city }}</a>{% endif %}
       </span>
     </li>
@@ -46,7 +46,7 @@
 <!-- Weather: one row per destination whose dates are in the next 7 days -->
 {% for stop, forecast in weather %}
   <section class="weather-strip" aria-label="Weather forecast for {{ stop.city }}">
-    <h3 class="weather-city">{{ letters[stop.position] }} · {{ stop.city }}</h3>
+    <h2 class="weather-city">{{ letters[stop.position] }} · {{ stop.city }}</h2>
     {{ weather_days(forecast, stop.start_date, stop.end_date) }}
   </section>
 {% endfor %}
@@ -79,19 +79,19 @@
                    moves[item.id] = (can go up, can go down), computed in models.py -->
               {% set can_up, can_down = moves.get(item.id, (false, false)) %}
               {% if can_up %}
-                <form method="post" action="{{ url_for('trip_item_move', trip_id=trip.id, item_id=item.id) }}">
+                <form method="post" action="{{ url_for('trip_item_move', trip_id=trip.id, item_id=item.id) }}" data-loading="Moving…">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button class="icon-btn" name="direction" value="up" title="Move up" aria-label="Move up">↑</button>
                 </form>
               {% endif %}
               {% if can_down %}
-                <form method="post" action="{{ url_for('trip_item_move', trip_id=trip.id, item_id=item.id) }}">
+                <form method="post" action="{{ url_for('trip_item_move', trip_id=trip.id, item_id=item.id) }}" data-loading="Moving…">
                   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                   <button class="icon-btn" name="direction" value="down" title="Move down" aria-label="Move down">↓</button>
                 </form>
               {% endif %}
               <form method="post" action="{{ url_for('trip_item_delete', trip_id=trip.id, item_id=item.id) }}"
-                    data-confirm="Remove {{ item.place_name }} from this trip?">
+                    data-loading="Removing…" data-confirm="Remove {{ item.place_name }} from this trip?">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button class="icon-btn danger" title="Remove from trip" aria-label="Remove {{ item.place_name }} from trip">✕</button>
               </form>
@@ -104,14 +104,14 @@
             <details class="stop-edit" {% if err %}open{% endif %}>
               <summary>Edit day, time &amp; notes</summary>
               {% if err %}<p class="form-error" role="alert">{{ err.message }}</p>{% endif %}
-              <form method="post" action="{{ url_for('trip_item_update', trip_id=trip.id, item_id=item.id) }}">
+              <form method="post" action="{{ url_for('trip_item_update', trip_id=trip.id, item_id=item.id) }}" data-loading="Saving…">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <!-- A list of the trip's days (that city's days when we know where the
                      place is): nothing to type, no calendar, no wrong day possible -->
                 {% set current = err.visit_date if err else (item.visit_date.isoformat() if item.visit_date else '') %}
                 {% set choices = item_days[item.id] %}
-                <label>Day
-                  <select name="visit_date" {% if err and err.field != "visit_time" %}autofocus aria-invalid="true"{% endif %}>
+                <label for="item-day-{{ item.id }}">Day
+                  <select id="item-day-{{ item.id }}" name="visit_date" {% if err and err.field != "visit_time" %}autofocus aria-invalid="true"{% endif %}>
                     <option value="">No day yet</option>
                     {% for d, label in choices %}
                       <option value="{{ d.isoformat() }}" {% if d.isoformat() == current %}selected{% endif %}>{{ label }}</option>
@@ -121,12 +121,12 @@
                     {% endif %}
                   </select>
                 </label>
-                <label>Time
+                <label for="item-time-{{ item.id }}">Time
                   {{ time_select(err.visit_time if err else (item.visit_time.strftime('%H:%M') if item.visit_time else ''),
-                                 item_id=item.id, invalid=err and err.field == "visit_time") }}
+                                 id="item-time-" ~ item.id, item_id=item.id, invalid=err and err.field == "visit_time") }}
                 </label>
-                <label>Notes
-                  <textarea name="notes" maxlength="500" rows="2">{{ err.notes if err else (item.notes or '') }}</textarea>
+                <label for="item-notes-{{ item.id }}">Notes
+                  <textarea id="item-notes-{{ item.id }}" name="notes" maxlength="500" rows="2">{{ err.notes if err else (item.notes or '') }}</textarea>
                 </label>
                 <button type="submit">Save</button>
               </form>

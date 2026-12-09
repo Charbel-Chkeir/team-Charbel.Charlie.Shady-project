@@ -380,15 +380,14 @@ def weather():
 @limiter.limit("60 per minute")      # one request per pause while typing
 def city_suggestions():
     """/api/cities?q=flor -> JSON for the suggestions under every city box
-    (static/js/app.js). Always answers 200 with a list, maybe empty: if the
-    suggestion service is down, people can still type the city and search."""
+    (static/js/app.js). A failed lookup still lets the user search by name."""
     text = " ".join(request.args.get("q", "").split())[:80]
     if len(text) < 3 or not all(ch.isalpha() or ch in " -'.," for ch in text):
         return jsonify(cities=[])
     try:
         cities = api_client.suggest_cities(text)
     except api_client.ApiError:
-        cities = []
+        return jsonify(cities=[]), 503
     for c in cities:
         c["label"] = ", ".join(part for part in (c["name"], c["region"], c["country_name"]) if part)
     return jsonify(cities=cities)
@@ -1071,6 +1070,8 @@ def trip_item_move(trip_id, item_id):
     if 0 <= other < len(same_day):              # swap with the neighbour
         same_day[index].sort_order, same_day[other].sort_order = other, index
     db.session.commit()
+    if 0 <= other < len(same_day):
+        flash(f"Moved ‘{item.place_name}’ {direction}.")
     return redirect(url_for("trip_detail", trip_id=trip.id) + f"#item-{item.id}")
 
 

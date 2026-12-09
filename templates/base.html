@@ -33,7 +33,7 @@
         <a href="{{ url_for('favorites') }}" {% if request.endpoint == 'favorites' %}aria-current="page"{% endif %}>Favorites</a>
         <span class="who" title="Logged in as">{{ current_user.email }}</span>
         <!-- Logout changes state, so it is a POST form with a CSRF token, not a link -->
-        <form class="logout" method="post" action="{{ url_for('logout') }}">
+        <form class="logout" method="post" data-loading="Logging out…" action="{{ url_for('logout') }}">
           <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
           <button type="submit" class="link-btn">Log out</button>
         </form>
@@ -44,11 +44,11 @@
     </nav>
   </header>
 
-  <main class="container" id="main">
+  <main class="container" id="main" tabindex="-1">
     {% with messages = get_flashed_messages() %}
       {# data-autohide: app.js hides the message after a few seconds (✕ closes it now) #}
-      {% if messages %}<div class="flash" role="status" data-autohide>
-        <div>{% for m in messages %}<p>{{ m }}</p>{% endfor %}</div>
+      {% if messages %}<div class="flash" data-autohide>
+        <div role="alert">{% for m in messages %}<p>{{ m }}</p>{% endfor %}</div>
         <button type="button" class="flash-close" data-flash-close aria-label="Close this message">✕</button>
       </div>{% endif %}
     {% endwith %}

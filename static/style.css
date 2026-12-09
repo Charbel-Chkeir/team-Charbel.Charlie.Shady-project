@@ -9,13 +9,13 @@
 /* ---------- 1. Design tokens (change the look in one place) ---------- */
 :root {
   --navy: #1f3864;       /* brand, headings, header           */
-  --blue: #2e74b5;       /* links, primary buttons            */
+  --blue: #2868a3;       /* links, primary buttons            */
   --blue-dark: #245d92;
   --accent: #ff8a65;     /* small highlights (map pins, logo)  */
   --green: #2e7d32;
   --err: #c0392b;
   --text: #1f2937;
-  --muted: #64748b;
+  --muted: #475569;
   --bg: #f6f8fb;         /* soft panels and cards              */
   --line: #dbe3ee;       /* borders                            */
   --radius: 12px;
@@ -36,17 +36,17 @@ h1 { font-size: clamp(1.6rem, 3.5vw, 2.2rem); margin: .4rem 0 .6rem; }
 h2 { font-size: 1.25rem; }
 a { color: var(--blue); }
 a:hover { color: var(--blue-dark); }
-img { max-width: 100%; }
+img { max-width: 100%; height: auto; }
 /* Visible keyboard focus everywhere (accessibility) */
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; border-radius: 4px; }
+:focus-visible { outline: 3px solid var(--navy); outline-offset: 2px; border-radius: 4px; }
+.nav :focus-visible, .hero :focus-visible { outline-color: #fff; }
+.hero .search :focus-visible { outline-color: var(--navy); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden;
                    clip: rect(0 0 0 0); white-space: nowrap; }
 .skip-link { position: absolute; left: .5rem; top: -3rem; background: #fff; padding: .5rem .8rem;
              border-radius: 8px; z-index: 2000; }
 .skip-link:focus { top: .5rem; }
 .hint { color: var(--muted); font-size: .95rem; }
-a.hint { text-decoration: none; }
-a.hint:hover { text-decoration: underline; }
 
 /* ---------- 3. Layout: header, main, footer ---------- */
 .nav { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .5rem;
@@ -69,6 +69,7 @@ a.hint:hover { text-decoration: underline; }
 
 .container { max-width: 1100px; margin: 0 auto; padding: 1.5rem clamp(1rem, 3vw, 2rem) 2.5rem;
              flex: 1; width: 100%; }
+#main { scroll-margin-top: 5rem; }
 
 .site-footer { text-align: center; color: var(--muted); font-size: .8rem; padding: 1.5rem 1rem;
                border-top: 1px solid var(--line); background: var(--bg); }
@@ -82,7 +83,8 @@ a.hint:hover { text-decoration: underline; }
 }
 .btn:hover, button[type=submit]:hover, .search button:hover { background: var(--blue-dark); color: #fff; }
 .btn:active, button[type=submit]:active { transform: translateY(1px); }
-button:disabled { opacity: .7; cursor: progress; }
+button:disabled, input:disabled, select:disabled, textarea:disabled { opacity: .7; cursor: not-allowed; }
+.is-loading button[data-label]:disabled { cursor: progress; }
 .btn.secondary { background: #fff; color: var(--navy); border: 1px solid var(--line); }
 .btn.secondary:hover { background: var(--bg); color: var(--navy); }
 .btn.save { background: var(--green); }
@@ -94,7 +96,8 @@ input[type=search], select, textarea {
   padding: .6rem .75rem; border: 1px solid var(--line); border-radius: 10px; font: inherit;
   font-weight: 400; background: #fff; color: var(--text); width: 100%;
 }
-input:focus, select:focus, textarea:focus { border-color: var(--blue); outline: none;
+input:not(:disabled):hover, select:not(:disabled):hover, textarea:not(:disabled):hover { border-color: var(--blue); }
+input:focus, select:focus, textarea:focus { border-color: var(--blue); outline: 2px solid var(--blue); outline-offset: 2px;
                                             box-shadow: 0 0 0 3px rgba(46, 116, 181, .2); }
 input[aria-invalid="true"] { border-color: var(--err); }
 
@@ -129,9 +132,9 @@ input[aria-invalid="true"] { border-color: var(--err); }
 .hero { text-align: center; padding: clamp(2rem, 6vw, 4rem) 1rem; margin: -.5rem 0 1.5rem;
         border-radius: 20px; color: #fff;
         background: radial-gradient(circle at 20% 20%, rgba(255, 138, 101, .35), transparent 45%),
-                    linear-gradient(135deg, #1f3864 0%, #2e74b5 100%); }
+                    linear-gradient(135deg, var(--navy) 0%, var(--blue-dark) 100%); }
 .hero h1 { color: #fff; font-size: clamp(1.9rem, 5vw, 2.8rem); }
-.hero .lead { color: #dbe6ff; font-size: 1.1rem; max-width: 620px; margin: 0 auto 1.4rem; }
+.hero .lead { color: #fff; font-size: 1.1rem; max-width: 620px; margin: 0 auto 1.4rem; }
 .hero .error { background: #fff; display: inline-block; padding: .2rem .7rem; border-radius: 8px; }
 .search { display: flex; gap: .5rem; flex-wrap: wrap; margin: .8rem 0; }
 .search input { flex: 1 1 240px; width: auto; }
@@ -139,13 +142,14 @@ input[aria-invalid="true"] { border-color: var(--err); }
 .search.big { max-width: 720px; margin: 0 auto; background: #fff; padding: .5rem; border-radius: 14px;
               box-shadow: 0 10px 30px rgba(0, 0, 0, .2); }
 .search.big input, .search.big select { border-color: transparent; background: var(--bg); }
+.search.big input:not(:disabled):hover, .search.big select:not(:disabled):hover { border-color: var(--blue); }
 .search.compact { margin: .3rem 0 0; max-width: 420px; }
 .search.compact input { padding: .45rem .7rem; }
 .search.compact button { padding: .45rem .9rem; }
-.popular { margin-top: 1.2rem; color: #dbe6ff; }
-.popular a { color: #fff; background: rgba(255, 255, 255, .14); padding: .25rem .75rem; border-radius: 999px;
+.popular { margin-top: 1.2rem; color: #fff; }
+.popular a { color: #fff; background: var(--navy); padding: .25rem .75rem; border-radius: 999px;
              text-decoration: none; margin: .2rem; display: inline-block; }
-.popular a:hover { background: rgba(255, 255, 255, .28); color: #fff; }
+.popular a:hover { background: var(--blue-dark); color: #fff; }
 .features { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
 .feature { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); padding: 1.2rem; }
 .feature > span { font-size: 1.8rem; }
@@ -154,6 +158,8 @@ input[aria-invalid="true"] { border-color: var(--err); }
 
 /* ---------- 7. Results & cards ---------- */
 .results-head { display: flex; justify-content: space-between; align-items: flex-start; flex-wrap: wrap; gap: 1rem; }
+.results-head > div { min-width: 0; max-width: 100%; }
+.results-head .city-rating { margin: 0 0 .85rem; color: #475569; }
 .results-head h1 small { color: var(--muted); font-weight: 600; font-size: .5em; background: var(--bg);
                          border: 1px solid var(--line); border-radius: 6px; padding: .1rem .4rem;
                          vertical-align: middle; }
@@ -165,7 +171,7 @@ input[aria-invalid="true"] { border-color: var(--err); }
 .chip.active { background: var(--navy); border-color: var(--navy); color: #fff; }
 
 .results-layout { display: grid; grid-template-columns: minmax(0, 1fr) 380px; gap: 1.2rem; align-items: start; }
-.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 1rem; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 1rem; }
 .card { background: var(--bg); border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden;
         text-decoration: none; color: var(--text); display: flex; flex-direction: column;
         transition: border-color .15s, box-shadow .15s, transform .15s; }
@@ -360,7 +366,7 @@ a.card:hover, .card:hover { border-color: var(--blue); box-shadow: var(--shadow)
 .breadcrumb .stop-letter { min-width: 1.25rem; height: 1.25rem; font-size: .7rem; }
 
 /* "Find a place in <city>": a labelled box that searches INSIDE the city */
-.place-find { flex-direction: column; align-items: stretch; gap: .3rem; max-width: 520px; }
+.place-find { flex-flow: column nowrap; align-items: stretch; gap: .3rem; max-width: 520px; }
 .place-find label { font-weight: 700; color: var(--navy); }
 .place-find-row { display: flex; gap: .5rem; }
 .place-find-row input { flex: 1 1 auto; width: auto; min-width: 0; }
@@ -374,6 +380,8 @@ a.card:hover, .card:hover { border-color: var(--blue); box-shadow: var(--shadow)
 /* City suggestions under a city box (app.js section 8) */
 .suggest-wrap { position: relative; display: block; min-width: 0; }
 .suggest-wrap > input { width: 100%; }
+.suggest-status { display: block; margin-top: .3rem; color: #475569; font-size: .85rem; text-align: left; }
+.suggest-status:empty { margin: 0; }
 /* in the one-line search bars it takes the input's place (in a column, e.g.
    a trip form label, a flex-basis would become a HEIGHT: so only here) */
 .search .suggest-wrap { flex: 1 1 240px; }
@@ -418,8 +426,8 @@ h1 .stop-letter { vertical-align: middle; background: var(--accent); color: var(
 .day-city { color: var(--blue); font-weight: 600; }
 
 /* Reviews: stars, summary, form, list, photos */
-.stars { color: #f5a623; letter-spacing: 1px; white-space: nowrap; }
-.stars .off { color: #d5dce6; }
+.stars { color: #98550b; letter-spacing: 1px; white-space: nowrap; }
+.stars .off { color: var(--muted); }
 .rating-summary { display: inline-flex; align-items: center; gap: .35rem; }
 .rating-link { text-decoration: none; color: inherit; }
 .city-rating { margin: .2rem 0 .4rem; }
@@ -436,9 +444,13 @@ h1 .stop-letter { vertical-align: middle; background: var(--accent); color: var(
 .star-input legend, .current-photos legend { font-weight: 600; font-size: .9rem; margin-bottom: .2rem; }
 /* 5..1 in the HTML, shown 1..5: hovering or choosing a star lights it and the ones before it */
 .stars-pick { display: inline-flex; flex-direction: row-reverse; }
-.stars-pick label { font-size: 2rem; line-height: 1; color: #d5dce6; cursor: pointer; padding: 0 .1rem; }
-.stars-pick input:checked ~ label, .stars-pick label:hover, .stars-pick label:hover ~ label { color: #f5a623; }
-.stars-pick input:focus-visible + label { outline: 3px solid var(--accent); border-radius: 4px; }
+.stars-pick label { font-size: 2rem; line-height: 1; color: var(--muted); cursor: pointer; padding: 0 .1rem; }
+.rating-star::before { content: "☆"; }
+.stars-pick input:checked ~ label .rating-star,
+.stars-pick label:hover .rating-star, .stars-pick label:hover ~ label .rating-star { color: #98550b; }
+.stars-pick input:checked ~ label .rating-star::before,
+.stars-pick label:hover .rating-star::before, .stars-pick label:hover ~ label .rating-star::before { content: "★"; }
+.stars-pick input:focus-visible + label { outline: 3px solid var(--navy); border-radius: 4px; }
 .photo-pick { display: inline-flex !important; flex-direction: row !important; align-items: center; gap: .3rem; margin-right: .8rem; }
 .photo-pick img { width: 72px; height: 72px; object-fit: cover; border-radius: 8px; }
 .review-list { list-style: none; padding: 0; margin: 0; }
@@ -451,7 +463,7 @@ h1 .stop-letter { vertical-align: middle; background: var(--accent); color: var(
 .review-photos a:hover img { outline: 3px solid var(--blue); }
 .link-danger { background: none; border: 0; padding: 0; color: var(--err); font: inherit; font-size: .85rem;
                cursor: pointer; text-decoration: underline; margin-top: .4rem; }
-.review-link { font-size: .82rem; margin-left: .5rem; text-decoration: none; font-weight: 600; color: #b7791f; }
+.review-link { font-size: .82rem; margin-left: .5rem; font-weight: 600; color: #98550b; }
 
 /* ---------- 11. Maps (Leaflet, static/js/map.js) ---------- */
 .map { height: 320px; border-radius: var(--radius); border: 1px solid var(--line); background: #eef2f7; z-index: 0; }
@@ -467,6 +479,10 @@ h1 .stop-letter { vertical-align: middle; background: var(--accent); color: var(
 /* trip destinations (A, B, C ...): bigger, in the accent colour */
 .map-pin-stop span { background: var(--accent); color: var(--navy); }   /* same size: Leaflet anchors all pins at 30 px */
 .leaflet-popup-content a { font-weight: 600; }
+.map-status { position: absolute; z-index: 700; bottom: 1.4rem; left: .5rem; right: .5rem; margin: 0;
+              padding: .35rem .5rem; border-radius: 6px; background: #fff; color: var(--navy);
+              font-size: .85rem; pointer-events: none; }
+.map-status:empty { padding: 0; }
 
 /* ---------- 12. States: loading, empty, errors ---------- */
 /* Thin animated bar at the top while a search is loading (app.js) */
@@ -485,11 +501,13 @@ h1 .stop-letter { vertical-align: middle; background: var(--accent); color: var(
 /* Animations off for people who ask for less motion */
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .is-loading .loading-bar { width: 100%; }
 }
 
 /* ---------- 13. Responsive ---------- */
 @media (max-width: 980px) {
   .results-layout, .trip-layout { grid-template-columns: 1fr; }
+  .place-find-row { flex-direction: column; }
   .results-map { order: -1; }                          /* map above the cards */
   .results-map .map, .map.tall { height: 300px; }
   /* top:auto too: Leaflet makes the map position:relative, and a leftover

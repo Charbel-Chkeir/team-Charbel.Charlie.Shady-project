@@ -2,15 +2,15 @@
 {% block title %}Sign up{% endblock %}
 {% block content %}
 <h1>Create an account</h1>
-<form method="post" action="{{ url_for('signup') }}" novalidate class="auth">
+<form method="post" action="{{ url_for('signup') }}" novalidate class="auth" data-loading="Creating account…">
   <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-  <label>Email <input type="email" name="email" value="{{ data.get('email','') }}" autocomplete="username"></label>
-  {% if errors.get('email') %}<span class="error">{{ errors['email'] }}</span>{% endif %}
-  <label>Password <input type="password" name="password" autocomplete="new-password"></label>
-  <small class="hint">At least 8 characters, with a letter and a number.</small>
-  {% if errors.get('password') %}<span class="error">{{ errors['password'] }}</span>{% endif %}
-  <label>Confirm password <input type="password" name="confirm" autocomplete="new-password"></label>
-  {% if errors.get('confirm') %}<span class="error">{{ errors['confirm'] }}</span>{% endif %}
+  <label for="signup-email">Email <input id="signup-email" type="email" name="email" {% if errors.get('email') %}aria-invalid="true" aria-describedby="signup-email-error"{% endif %} value="{{ data.get('email','') }}" autocomplete="username"></label>
+  {% if errors.get('email') %}<span class="error" id="signup-email-error" role="alert">{{ errors['email'] }}</span>{% endif %}
+  <label for="signup-password">Password <input id="signup-password" type="password" name="password" {% if errors.get('password') %}aria-invalid="true" aria-describedby="signup-password-help signup-password-error"{% else %}aria-describedby="signup-password-help"{% endif %} autocomplete="new-password"></label>
+  <small class="hint" id="signup-password-help">At least 8 characters, with a letter and a number.</small>
+  {% if errors.get('password') %}<span class="error" id="signup-password-error" role="alert">{{ errors['password'] }}</span>{% endif %}
+  <label for="signup-confirm">Confirm password <input id="signup-confirm" type="password" name="confirm" {% if errors.get('confirm') %}aria-invalid="true" aria-describedby="signup-confirm-error"{% endif %} autocomplete="new-password"></label>
+  {% if errors.get('confirm') %}<span class="error" id="signup-confirm-error" role="alert">{{ errors['confirm'] }}</span>{% endif %}
   <button type="submit">Sign up</button>
 </form>
 <p>Already have an account? <a href="{{ url_for('login') }}">Log in</a>.</p>
