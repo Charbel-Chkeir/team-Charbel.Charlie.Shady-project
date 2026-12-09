@@ -175,7 +175,7 @@ class NavigationTests(unittest.TestCase):
         self.user.add_place(self.trip_id, visit_date=day(10))
         code, html = self.page(f"/trips/{self.trip_id}")
         box = html[html.index('class="stop-edit"'):]
-        self.assertIn('<select name="visit_date"', box)
+        self.assertRegex(box, r'<select id="item-day-\d+" name="visit_date"')
         self.assertNotIn('type="date" name="visit_date"', box)
         with app.app_context():
             item_id = db.session.get(Trip, self.trip_id).items[0].id
@@ -235,7 +235,8 @@ class NavigationTests(unittest.TestCase):
     def test_messages_hide_by_themselves(self):
         r = self.user.add_place(self.trip_id, visit_date=day(10))
         html = self.user.get(r.location).get_data(as_text=True)
-        self.assertIn('class="flash" role="status" data-autohide', html)
+        self.assertIn('class="flash" data-autohide', html)
+        self.assertIn('<div role="alert">', html)        # screen readers announce it
         self.assertIn("data-flash-close", html)
 
     # ---------- 4. city suggestions ----------
@@ -257,7 +258,9 @@ class NavigationTests(unittest.TestCase):
     def test_city_suggestions_when_the_service_is_down(self):
         self.get_mock.side_effect = requests.ConnectionError("down")
         r = app.test_client().get("/api/cities?q=rome")
-        self.assertEqual((r.status_code, r.get_json()), (200, {"cities": []}))
+        # 503 = the suggestion service is down; still an empty list, so the
+        # user can keep typing and search by name
+        self.assertEqual((r.status_code, r.get_json()), (503, {"cities": []}))
 
     def test_country_from_a_suggestion_is_used(self):
         code, html = self.page("/search?city=Byblos&country=LB")
